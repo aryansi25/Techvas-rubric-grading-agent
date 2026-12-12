@@ -1,0 +1,79 @@
+# Upgrade Notes: IELTS Writing Scorer v2 → v3 (`v3_lm_3enc_stack_iso`)
+
+> **Disclaimer:** Predicted criterion bands (when Ollama is enabled) remain **estimates** aligned to the local ML model's overall band; **this is not an official IELTS score**.
+
+---
+
+## 1. Evaluation Protocol (Phase 0)
+
+- **Merged 1,265-Row Repeated CV:** Because `test_ids.csv` (`n = 199`) was used in prior model selection, all `1,265` rows (`397` unique prompts) were merged and evaluated via **3-seed × 5-fold `GroupKFold` grouped by `Prompt`** (`seeds = [42, 101, 2026]`) as the sole selection mechanism. `test_ids.csv` is reported strictly as one extra fold, never as a selector.
+- **Paired Cluster Bootstrap 95% CIs:** Every candidate is compared against active `v2` (`0.6 TF-IDF + 0.4 MPNet + OOF Isotonic`) using 2,000 prompt-clustered paired bootstrap resamples. Candidates are only adopted if the 95% CI for MAE improvement excludes `0` and mid-band (`5.5–7.5`) MAE does not degrade by more than `0.02`.
+- **Fixed v1/v2 Spelling Ablation Bug:** `compute_spelling_rates_v1_batch` (no UK whitelist or suffix rules) was separated from `compute_spelling_rates_batch` (UK whitelist + suffix rules).
+  - **UK spelling whitelist vs real v1 spelling (50/50):** `dMAE = +0.0066` (`[+0.0025, +0.0108]`, **excludes 0**), `dQWK = +0.0096` (`[+0.0044, +0.0145]`, **excludes 0**) → **KEPT**.
+  - **`grammar_heuristic_rate` vs UK-only (50/50):** `dMAE = -0.0005` (`[-0.0022, +0.0009]`, crosses 0) and vs no-grammar Isotonic `dMAE = +0.0030` (`[-0.0007, +0.0067]`, crosses 0) → **DROPPED** from active `v3` features.
+
+---
+
+## 2. Repeated 3×5 `GroupKFold` CV Results (`n = 1,265`)
+
+| Phase / Candidate | MAE | Within ±0.5 | QWK | T1 MAE / QWK | T2 MAE / QWK | Low `<=5` MAE | Mid `5.5–7.5` MAE | High `>=8` MAE | ΔMAE vs v2 (95% CI) | Kept? |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|
+| **v2 Active Baseline (`0.6 TFIDF + 0.4 MPNet + Iso`)** | `0.6412` | `64.69%` | `0.5641` | `0.661 / 0.398` | `0.626 / 0.607` | `1.110` | `0.528` | `0.889` | `0.0000` (ref) | Ref |
+| **P0:** v1 spell (no UK whitelist, 50/50) | `0.6671` | `63.08%` | `0.4856` | `0.666 / 0.367` | `0.668 / 0.511` | `1.222` | `0.498` | `1.133` | `-0.0258 [-0.0403, -0.0125]` | No |
+| **P0:** v2 without `grammar_heuristic_rate` | `0.6443` | `64.30%` | `0.5619` | `0.666 / 0.390` | `0.627 / 0.607` | `1.119` | `0.532` | `0.882` | `-0.0030 [-0.0067, +0.0007]` | Base |
+| **P1a:** Sqrt inv-freq weights + Isotonic | `0.6464` | `63.90%` | `0.5601` | — | — | `1.139` | `0.530` | `0.893` | `-0.0051 [-0.0119, +0.0022]` | **Failed** |
+| **P1a:** Sqrt inv-freq + HGB + Isotonic | `0.6449` | `64.14%` | `0.5604` | — | — | `1.143` | `0.526` | `0.904` | `-0.0037 [-0.0110, +0.0037]` | **Failed** |
+| **P1b:** Ordinal cumulative-logit (12 bin) | `0.6531` | `64.48%` | `0.5270` | — | — | `1.176` | `0.512` | `1.000` | `-0.0119 [-0.0279, +0.0041]` | **Failed** |
+| **P1b:** 13-class multinomial LogisticReg | `0.6572` | `63.45%` | `0.5128` | — | — | `1.206` | `0.514` | `1.001` | `-0.0159 [-0.0327, +0.0009]` | **Failed** |
+| **P1b:** 50/50 blend + cum-logit + Isotonic | `0.6399` | `64.69%` | `0.5647` | — | — | `1.113` | `0.533` | `0.855` | `+0.0013 [-0.0080, +0.0114]` | **Failed** (CI crosses 0) |
+| **P1c:** Per-task Isotonic (T1/T2 separate) | `0.6562` | `63.37%` | `0.5513` | — | — | `1.159` | `0.544` | `0.878` | `-0.0150 [-0.0226, -0.0078]` | **Failed** |
+| **P1d:** RidgeCV 2-br stacker + Isotonic | `0.6481` | `63.71%` | `0.5577` | — | — | `1.147` | `0.533` | `0.887` | `-0.0069 [-0.0131, -0.0008]` | **Failed** |
+| **P1d:** RidgeCV 3-br (+HGB) stacker + Iso | `0.6439` | `64.87%` | `0.5683` | — | — | `1.119` | `0.534` | `0.868` | `-0.0026 [-0.0121, +0.0071]` | **Failed** |
+| **P2.1:** + `wordfreq`/AWL lexical (8 feats) | `0.6394` | `64.66%` | `0.5615` | `0.659 / 0.394` | `0.624 / 0.605` | `1.129` | `0.523` | `0.889` | `+0.0018 [-0.0055, +0.0090]` | **Failed** (CI crosses 0) |
+| **P2.2:** + `distilgpt2` surprisal (3 feats) | `0.6111` | `65.80%` | `0.6297` | `0.646 / 0.473` | `0.584 / 0.679` | `0.957` | `0.527` | `0.797` | **`+0.0302 [+0.0149, +0.0441]`** | **KEPT** |
+| **P2.4:** + Task-specific & coh-by-type (14) | `0.6402` | `64.35%` | `0.5682` | `0.651 / 0.418` | `0.632 / 0.605` | `1.134` | `0.526` | `0.875` | `+0.0011 [-0.0072, +0.0095]` | **Failed** (CI crosses 0) |
+| **P2.5:** `BAAI/bge-base-en-v1.5` only + Iso | `0.6814` | `62.69%` | `0.4958` | `0.682 / 0.352` | `0.681 / 0.523` | `1.227` | `0.545` | `0.991` | `-0.0402 [-0.0536, -0.0259]` | Standalone weak |
+| **P2.5:** `thenlper/gte-base` only + Iso | `0.6706` | `62.48%` | `0.5092` | `0.680 / 0.349` | `0.663 / 0.541` | `1.206` | `0.540` | `0.959` | `-0.0294 [-0.0423, -0.0152]` | Standalone weak |
+| **P2 Final (`v3_lm_3enc_stack_iso`):** LM + 1D 3-enc stack (MPNet, BGE, GTE) + Iso | **`0.6002`** | **`66.51%`** | **`0.6384`** | **`0.640 / 0.490`** | **`0.569 / 0.688`** | **`0.965`** | **`0.521`** | **`0.751`** | **`+0.0410 [+0.0244, +0.0582]`** | **ADOPTED** |
+| **P2.6:** + Lexical on top of `lm_3enc_stack` | `0.5920` | `67.56%` | `0.6439` | — | — | — | — | — | `+0.0083 [-0.0026, +0.0192]` vs lm3 | Not adopted (CI crosses 0 vs lm3) |
+| **P2.6:** + Task feats on top of `lm_3enc_stack` | `0.5939` | `66.96%` | `0.6477` | — | — | — | — | — | `+0.0063 [-0.0016, +0.0147]` vs lm3 | Not adopted (CI crosses 0 vs lm3) |
+
+- **Extra Reported Fold (`test_ids.csv`, `n = 199`) for `v3_lm_3enc_stack_iso`:**
+  `MAE = 0.6131` | `Within-0.5 = 64.32%` | `QWK = 0.6076` | `T1 = 0.6374 / 0.3922` | `T2 = 0.5926 / 0.6686` | `Low = 1.0312` | `Mid = 0.5203` | `High = 0.8143`.
+- **v3 vs LM+MPNet Paired CI:** `dMAE = +0.0108` (`95% CI [+0.0011, +0.0206]`, excludes 0).
+- **v3 vs v2 QWK Paired CI:** `dQWK = +0.0743` (`95% CI [+0.0556, +0.0924]`, excludes 0).
+
+---
+
+## 3. Ideas That Failed / Were Skipped (Plain Statement)
+
+1. **`grammar_heuristic_rate` (Phase 0.3):** Paired CI included zero (`dMAE = -0.0005 [-0.0022, +0.0009]` in 50/50, `+0.0030 [-0.0007, +0.0067]` in isotonic) -> dropped.
+2. **All Phase 1 Tail-Compression Methods:** Sqrt inverse-frequency weights (`dMAE = -0.0051`), cumulative-logit ordinal regression (`-0.0119`), 13-class multinomial (`-0.0159`), per-task isotonic (`-0.0150`, hurt due to halving calibration sample size), and RidgeCV stacking on existing features (`-0.0069` / `-0.0026`) all failed to beat global OOF Isotonic on v2 features with a CI excluding 0.
+3. **Phase 2.3 (`language_tool_python`):** Skipped because Java JRE is not installed in the target Windows environment.
+4. **Phase 2.1 (`wordfreq`/AWL) & 2.4 (Task-specific heuristics) alone:** Neither group's paired CI excluded zero individually (`[-0.0055, +0.0090]`, `[-0.0072, +0.0095]`) or on top of `lm_3enc_stack` (`[-0.0026, +0.0192]`, `[-0.0016, +0.0147]`), so they were excluded from the ML scorer per Phase 2.6.
+5. **Phase 3 (CPU fine-tuning `deberta-v3-small` / `MiniLM`):** Skipped because Phase 2 achieved a major improvement (`-0.0410` MAE, `+0.0743` QWK) rather than plateauing, and on CPU-only hardware even a single forward pass of `distilgpt2` across `1,265` essays took ~4 minutes—5-fold full backpropagation fine-tuning at `max_len=512` would take hours.
+
+---
+
+## 4. Phase 4 & Phase 5 Summary
+
+- **Phase 4 — Stratified Split-Conformal Intervals (`conformal_calibration.json`, `checks.py`, `backend.py`, `app.py`):**
+  - Target coverage `80%`, stratified across 6 `(task, predicted-band bucket)` cells (`n = 30..454`).
+  - **Verified 5-fold GroupKFold empirical coverage:** **`88.77%`** (`n = 1,265`).
+  - Replaced `"pred >= 8 => Low"` with confidence derived from conformal interval width, empirical bucket `within_0_5_rate`, and rule flags (`under_min_words`, `off_topic`, `low_punctuation_quality`). API `/score` and Streamlit UI now display `likely_range`, `likely_range_str`, and measured `bucket_accuracy`.
+- **Phase 5 — Deterministic `FACTS` & 4-Call LLM Feedback (`feedback.py`, `spot_check_feedback.py`):**
+  - Computes `FACTS` before calling Ollama (marker counts + sentence IDs, repeated words, UK-whitelisted spelling flags, sentence stats, prompt coverage, ML drivers).
+  - Runs 4 isolated criterion calls using numbered sentences (`S1..Sn`), returning sentence IDs resolved verbatim, largest-remainder exact `0.5` half-band allocation, concrete `next_steps` validation + 1 regeneration retry, and `FACTS`-contradiction filtering.
+  - **20-Essay Live Ollama (`qwen2.5:7b`) Spot-Check (`feedback_spot_check.json`):** `20/20` Ollama responses, **`100.0%`** valid half-bands, **`100.0%`** verbatim quotes, **`3 / 80` (`3.75%`)** raw LLM contradictions caught & replaced (`0` post-filter contradictions), **`100.0%`** concrete next steps.
+
+---
+
+## 5. Changelog Across Phases
+
+- **Phase 0 (`2a8868f`):** Merged 1,265-row 3×5 `GroupKFold` CV protocol, prompt-clustered paired bootstrap CIs, real v1/v2 spelling separation.
+- **Phase 1 (`c76622b`):** Evaluated sqrt inverse-frequency weights, ordinal/multiclass classifiers, per-task isotonic, and RidgeCV meta-stackers in `phase1_experiments.py`.
+- **Phase 2 (`27df37f`):** Implemented `phase2_features.py` & `phase2_experiments.py`, dropped `grammar_heuristic_rate`, added `distilgpt2` surprisal + 1D `RidgeCV` stack of `MPNet + BGE-base + GTE-base` + OOF Isotonic in `model.py` (`v3_lm_3enc_stack_iso`).
+- **Phase 3 (Skipped):** Documented time/benefit decision on CPU-only hardware.
+- **Phase 4 (`605ebac`):** Implemented stratified split-conformal 80% intervals and bucket-accuracy confidence in `checks.py`, `backend.py`, and `app.py`.
+- **Phase 5 (`90b6c30`):** Refactored `feedback.py` for deterministic `FACTS`, 4 criterion calls, sentence-ID quotes, largest-remainder half-bands, contradiction filter, and 20-essay `spot_check_feedback.py` audit.
+- **Phase 6:** Added 4 new tests in `tests/test_smoke.py` (`10/10` passing), consolidated `metrics_v3.json`, `UPGRADE_NOTES_V3.md`, and updated the technical dossier.
