@@ -419,9 +419,11 @@ def _build_ollama_messages(essay: str, prompt: str, task: int, overall_band: flo
         "  },\n"
         '  "next_steps": [string, string, string]\n'
         "}\n"
-        f"For task_criterion evaluate {task_crit_name} (Task {int(task)}). "
-        "Every quoted_strength and quoted_gap MUST be an exact verbatim substring copied from <ESSAY_DATA>. "
-        "Give one concrete fix per criterion and exactly 3 next_steps."
+        f"Rules:\n"
+        f"1. Evaluate {task_crit_name} (Task {int(task)}) for task_criterion.\n"
+        "2. CRITICAL: Every quoted_strength and quoted_gap MUST be an EXACT contiguous verbatim substring (6 to 18 words) copied character-for-character from <ESSAY_DATA> without ellipses (...). "
+        "NEVER put commentary like 'good flow' or 'grammatical errors' inside quoted_strength or quoted_gap.\n"
+        "3. Give varied, realistic IELTS criterion bands (in 0.5 steps) anchored around the reference overall band, one concrete fix per criterion, and exactly 3 next_steps."
     )
     user_prompt = (
         f"Local model overall band: {overall_band:.1f}.\n"
