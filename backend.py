@@ -96,15 +96,20 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
 
     cached_score = get_cached_score(input_hash, model_version)
     if cached_score is not None:
+        c_checks = cached_score["checks"]
         return {
             "id": cached_score["id"],
             "cached": True,
             "input_hash": input_hash,
             "task": req.task,
             "overall": cached_score["overall"],
+            "likely_range": c_checks.get("likely_range"),
+            "likely_range_str": c_checks.get("likely_range_str"),
+            "bucket": c_checks.get("bucket"),
+            "bucket_accuracy": c_checks.get("bucket_accuracy"),
             "confidence": cached_score["confidence"],
             "flags": cached_score["flags"],
-            "checks": cached_score["checks"],
+            "checks": c_checks,
             "model_version": model_version,
             "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
         }
@@ -124,7 +129,12 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
     )[0]
     overall = float(round_to_half_band(raw_pred))
     check_res = check_essay(
-        req.essay, req.prompt, req.task, overall, checker=STATE.get("checker")
+        req.essay,
+        req.prompt,
+        req.task,
+        overall,
+        checker=STATE.get("checker"),
+        raw_predicted_band=float(raw_pred),
     )
     record_id = save_score_record(
         input_hash=input_hash,
@@ -143,6 +153,10 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
         "input_hash": input_hash,
         "task": req.task,
         "overall": overall,
+        "likely_range": check_res.get("likely_range"),
+        "likely_range_str": check_res.get("likely_range_str"),
+        "bucket": check_res.get("bucket"),
+        "bucket_accuracy": check_res.get("bucket_accuracy"),
         "confidence": check_res["confidence"],
         "flags": check_res["flags"],
         "checks": check_res,

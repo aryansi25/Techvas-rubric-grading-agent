@@ -88,15 +88,20 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
 
     cached_score = get_cached_score(input_hash, model_version)
     if cached_score is not None:
+        c_checks = cached_score["checks"]
         return {
             "id": cached_score["id"],
             "cached": True,
             "input_hash": input_hash,
             "task": int(task),
             "overall": cached_score["overall"],
+            "likely_range": c_checks.get("likely_range"),
+            "likely_range_str": c_checks.get("likely_range_str"),
+            "bucket": c_checks.get("bucket"),
+            "bucket_accuracy": c_checks.get("bucket_accuracy"),
             "confidence": cached_score["confidence"],
             "flags": cached_score["flags"],
-            "checks": cached_score["checks"],
+            "checks": c_checks,
             "model_version": model_version,
             "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
         }
@@ -114,7 +119,9 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
         model, [essay], [prompt], [int(task)], X_emb_precomputed=emb_pre, apply_calibration=True
     )[0]
     overall = float(round_to_half_band(raw_pred))
-    check_res = check_essay(essay, prompt, task, overall, checker=checker)
+    check_res = check_essay(
+        essay, prompt, task, overall, checker=checker, raw_predicted_band=float(raw_pred)
+    )
     rec_id = save_score_record(
         input_hash=input_hash,
         task=task,
@@ -132,6 +139,10 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
         "input_hash": input_hash,
         "task": int(task),
         "overall": overall,
+        "likely_range": check_res.get("likely_range"),
+        "likely_range_str": check_res.get("likely_range_str"),
+        "bucket": check_res.get("bucket"),
+        "bucket_accuracy": check_res.get("bucket_accuracy"),
         "confidence": check_res["confidence"],
         "flags": check_res["flags"],
         "checks": check_res,
@@ -318,12 +329,21 @@ def main() -> None:
                 st.error(f"Scoring error: {exc}")
                 return
 
-            c1, c2, c3, c4 = st.columns(4)
+            c1, c2, c3, c4, c5 = st.columns(5)
             c1.metric("Predicted Overall Band", f"{score_data['overall']:.1f}")
-            c2.metric("Confidence", score_data["confidence"])
             checks = score_data.get("checks", {})
-            c3.metric("Word Count", f"{checks.get('word_count', word_count)} / {checks.get('min_words', '-')}")
-            c4.metric("Prompt Similarity", f"{checks.get('prompt_similarity', 0.0):.3f}")
+            c2.metric("Likely Range (80%)", score_data.get("likely_range_str") or checks.get("likely_range_str") or "-")
+            c3.metric("Confidence", score_data["confidence"])
+            c4.metric("Word Count", f"{checks.get('word_count', word_count)} / {checks.get('min_words', '-')}")
+            c5.metric("Prompt Similarity", f"{checks.get('prompt_similarity', 0.0):.3f}")
+
+            b_acc = score_data.get("bucket_accuracy") or checks.get("bucket_accuracy") or {}
+            if b_acc and b_acc.get("n"):
+                st.caption(
+                    f"Bucket `{score_data.get('bucket') or checks.get('bucket')}` measured OOF accuracy: "
+                    f"**{b_acc.get('within_0_5_rate', 0.0)*100:.1f}%** within ±0.5 band | "
+                    f"MAE **{b_acc.get('mae', 0.0):.3f}** | Empirical 80% coverage **{b_acc.get('empirical_coverage', 0.0)*100:.1f}%** (n={b_acc.get('n')})"
+                )
 
             flags = score_data.get("flags", [])
             if flags:

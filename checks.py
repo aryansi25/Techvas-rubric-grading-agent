@@ -17,11 +17,15 @@ import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+from sklearn.model_selection import GroupKFold
 
-from model import TEST_IDS_PATH, WORD_RE, extract_text_features, get_or_create_split
+from model import MODEL_PATH, TEST_IDS_PATH, WORD_RE, extract_text_features, get_or_create_split
 
 OFFTOPIC_ARTIFACT_PATH = Path(__file__).parent / "offtopic_checker.joblib"
 CHECKS_CALIBRATION_PATH = Path(__file__).parent / "checks_calibration.json"
+CONFORMAL_CALIBRATION_PATH = Path(__file__).parent / "conformal_calibration.json"
+
+_CONFORMAL_CACHE: dict[str, Any] | None = None
 
 
 def calibrate_offtopic_checker(data_path: Path = Path("data.csv")) -> dict[str, Any]:
@@ -127,14 +131,166 @@ def compute_prompt_similarity(
     return sim, float(checker["threshold"])
 
 
+def _band_bucket_name(predicted_band: float) -> str:
+    if predicted_band <= 5.5:
+        return "low_le_5.5"
+    if predicted_band <= 7.0:
+        return "mid_6.0_7.0"
+    return "high_ge_7.5"
+
+
+def _conformal_quantile(residuals: np.ndarray, alpha: float = 0.20) -> float:
+    n = len(residuals)
+    if n == 0:
+        return 1.0
+    level = min(1.0, float(np.ceil((n + 1) * (1.0 - alpha)) / n))
+    return float(np.quantile(residuals, level))
+
+
+def build_conformal_table(
+    oof_preds: np.ndarray,
+    y_true: np.ndarray,
+    tasks: np.ndarray,
+    groups: np.ndarray | None = None,
+    alpha: float = 0.20,
+    min_bucket_n: int = 25,
+    out_path: Path = CONFORMAL_CALIBRATION_PATH,
+) -> dict[str, Any]:
+    """Build split-conformal 80% prediction intervals stratified by (task, predicted-band bucket)."""
+    oof_preds = np.asarray(oof_preds, dtype=np.float64)
+    y_true = np.asarray(y_true, dtype=np.float64)
+    tasks = np.asarray(tasks, dtype=int)
+    p_band = np.round(np.clip(oof_preds, 0.0, 9.0) * 2.0) / 2.0
+    buckets_arr = np.array([_band_bucket_name(float(pb)) for pb in p_band])
+
+    global_res_c = np.abs(y_true - oof_preds)
+    global_q = _conformal_quantile(global_res_c, alpha=alpha)
+
+    buckets: dict[str, dict[str, Any]] = {}
+    for tv in (1, 2):
+        for bk in ("low_le_5.5", "mid_6.0_7.0", "high_ge_7.5"):
+            mask = (tasks == tv) & (buckets_arr == bk)
+            n = int(np.sum(mask))
+            if n >= min_bucket_n:
+                sub_p = oof_preds[mask]
+                sub_pb = p_band[mask]
+                sub_y = y_true[mask]
+            else:
+                # Fallback to bucket across both tasks, then global
+                bk_mask = buckets_arr == bk
+                if int(np.sum(bk_mask)) >= min_bucket_n:
+                    sub_p, sub_pb, sub_y = oof_preds[bk_mask], p_band[bk_mask], y_true[bk_mask]
+                else:
+                    sub_p, sub_pb, sub_y = oof_preds, p_band, y_true
+
+            res_c = np.abs(sub_y - sub_p)
+            res_b = np.abs(sub_y - sub_pb)
+            q80 = _conformal_quantile(res_c, alpha=alpha)
+            lo = np.minimum(sub_pb, np.round(np.clip(sub_p - q80, 0.0, 9.0) * 2.0) / 2.0)
+            hi = np.maximum(sub_pb, np.round(np.clip(sub_p + q80, 0.0, 9.0) * 2.0) / 2.0)
+            cov = float(np.mean((sub_y >= lo) & (sub_y <= hi)))
+            buckets[f"task_{tv}_{bk}"] = {
+                "n": n,
+                "q_80": round(q80, 4),
+                "mae": round(float(np.mean(res_b)), 4),
+                "within_0_5_rate": round(float(np.mean(res_b <= 0.5)), 4),
+                "empirical_coverage": round(cov, 4),
+                "mean_width": round(float(np.mean(hi - lo)), 4),
+            }
+
+    verified_cov = None
+    if groups is not None and len(groups) == len(y_true):
+        gkf = GroupKFold(n_splits=5, shuffle=True, random_state=123)
+        cov_hits: list[bool] = []
+        for tr_i, va_i in gkf.split(np.zeros(len(y_true)), y_true, groups=groups):
+            for tv in (1, 2):
+                for bk in ("low_le_5.5", "mid_6.0_7.0", "high_ge_7.5"):
+                    mtr = tr_i[(tasks[tr_i] == tv) & (buckets_arr[tr_i] == bk)]
+                    mva = va_i[(tasks[va_i] == tv) & (buckets_arr[va_i] == bk)]
+                    if len(mva) == 0:
+                        continue
+                    if len(mtr) < min_bucket_n:
+                        mtr = tr_i[buckets_arr[tr_i] == bk]
+                    q_f = _conformal_quantile(np.abs(y_true[mtr] - oof_preds[mtr]), alpha=alpha) if len(mtr) > 0 else global_q
+                    lo_v = np.minimum(p_band[mva], np.round(np.clip(oof_preds[mva] - q_f, 0.0, 9.0) * 2.0) / 2.0)
+                    hi_v = np.maximum(p_band[mva], np.round(np.clip(oof_preds[mva] + q_f, 0.0, 9.0) * 2.0) / 2.0)
+                    cov_hits.extend(((y_true[mva] >= lo_v) & (y_true[mva] <= hi_v)).tolist())
+        verified_cov = round(float(np.mean(cov_hits)), 4) if cov_hits else None
+
+    payload = {
+        "target_coverage": round(1.0 - alpha, 2),
+        "global_q_80": round(global_q, 4),
+        "verified_5fold_coverage": verified_cov,
+        "buckets": buckets,
+    }
+    if out_path is not None:
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+    global _CONFORMAL_CACHE
+    _CONFORMAL_CACHE = payload
+    return payload
+
+
+def load_conformal_table() -> dict[str, Any] | None:
+    global _CONFORMAL_CACHE
+    if _CONFORMAL_CACHE is not None:
+        return _CONFORMAL_CACHE
+    if CONFORMAL_CALIBRATION_PATH.exists():
+        with open(CONFORMAL_CALIBRATION_PATH, encoding="utf-8") as f:
+            _CONFORMAL_CACHE = json.load(f)
+        return _CONFORMAL_CACHE
+    if MODEL_PATH.exists():
+        m = joblib.load(MODEL_PATH)
+        if "oof_cal_preds" in m and "oof_y" in m and "oof_tasks" in m:
+            return build_conformal_table(m["oof_cal_preds"], m["oof_y"], m["oof_tasks"])
+    return None
+
+
+def compute_conformal_interval(
+    task: int,
+    predicted_band: float,
+    raw_predicted_band: float | None = None,
+    conformal_table: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute stratified 80% split-conformal likely range and bucket empirical accuracy."""
+    table = conformal_table or load_conformal_table()
+    p_band = float(np.round(np.clip(predicted_band, 0.0, 9.0) * 2.0) / 2.0)
+    p_cont = float(np.clip(raw_predicted_band if raw_predicted_band is not None else p_band, 0.0, 9.0))
+    bucket_name = _band_bucket_name(p_band)
+    bucket_key = f"task_{int(task)}_{bucket_name}"
+
+    if table and bucket_key in table.get("buckets", {}):
+        binfo = table["buckets"][bucket_key]
+        q80 = float(binfo["q_80"])
+        target_cov = float(table.get("target_coverage", 0.80))
+    else:
+        q80 = 1.0
+        target_cov = 0.80
+        binfo = {"n": 0, "q_80": 1.0, "mae": 0.65, "within_0_5_rate": 0.60, "empirical_coverage": 0.80}
+
+    low = float(min(p_band, np.round(np.clip(p_cont - q80, 0.0, 9.0) * 2.0) / 2.0))
+    high = float(max(p_band, np.round(np.clip(p_cont + q80, 0.0, 9.0) * 2.0) / 2.0))
+    width = round(high - low, 2)
+    return {
+        "likely_range": [low, high],
+        "likely_range_str": f"{low:.1f} - {high:.1f}",
+        "interval_width": width,
+        "target_coverage": target_cov,
+        "bucket": bucket_key,
+        "bucket_accuracy": binfo,
+    }
+
+
 def check_essay(
     essay: str,
     prompt: str,
     task: int,
     predicted_band: float,
     checker: dict[str, Any] | None = None,
+    raw_predicted_band: float | None = None,
+    conformal_table: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute rule-based checks, flags, and confidence label."""
+    """Compute rule-based checks, flags, split-conformal likely range, and calibrated confidence."""
     feats = extract_text_features(essay, prompt, task)
     word_count = int(feats[0])
     sentence_count = int(feats[2])
@@ -161,9 +317,19 @@ def check_essay(
     if low_punctuation_quality:
         flags.append("low_punctuation_quality")
 
-    if under_min_words or off_topic or predicted_band <= 5.0 or predicted_band >= 8.0:
+    conf_info = compute_conformal_interval(
+        task=task,
+        predicted_band=predicted_band,
+        raw_predicted_band=raw_predicted_band,
+        conformal_table=conformal_table,
+    )
+    width = float(conf_info["interval_width"])
+    w05_rate = float(conf_info["bucket_accuracy"].get("within_0_5_rate", 0.60))
+
+    # Calibrated confidence derived from interval width + empirical within-0.5 rate + quality flags
+    if under_min_words or off_topic or width > 2.5 or w05_rate < 0.55:
         confidence = "Low"
-    elif low_punctuation_quality or (sim < threshold * 1.5 and bool((prompt or "").strip())):
+    elif low_punctuation_quality or (sim < threshold * 1.5 and bool((prompt or "").strip())) or width > 2.0 or w05_rate < 0.67:
         confidence = "Medium"
     else:
         confidence = "High"
@@ -178,6 +344,12 @@ def check_essay(
         "low_punctuation_quality": low_punctuation_quality,
         "flags": flags,
         "confidence": confidence,
+        "likely_range": conf_info["likely_range"],
+        "likely_range_str": conf_info["likely_range_str"],
+        "interval_width": conf_info["interval_width"],
+        "target_coverage": conf_info["target_coverage"],
+        "bucket": conf_info["bucket"],
+        "bucket_accuracy": conf_info["bucket_accuracy"],
     }
 
 
@@ -187,5 +359,13 @@ if __name__ == "__main__":
         res = calibrate_offtopic_checker(path)
         print("Off-topic calibration summary:")
         print(json.dumps(res, indent=2))
+        if MODEL_PATH.exists():
+            m = joblib.load(MODEL_PATH)
+            if "oof_cal_preds" in m and "oof_y" in m and "oof_tasks" in m:
+                df_all = pd.read_csv(path)
+                groups = df_all["Prompt"].to_numpy() if len(df_all) == len(m["oof_y"]) else None
+                ct = build_conformal_table(m["oof_cal_preds"], m["oof_y"], m["oof_tasks"], groups=groups)
+                print("Conformal calibration summary:")
+                print(json.dumps(ct, indent=2))
     else:
         print("Usage: python checks.py calibrate data.csv")
