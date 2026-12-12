@@ -39,7 +39,13 @@ LOCAL_MPNET_DIR = Path(__file__).parent / "local_mpnet_model"
 TRAIN_EMB_CACHE = Path(__file__).parent / "train_mpnet_embeddings.npy"
 TRAIN_SPELL_V2_CACHE = Path(__file__).parent / "train_spell_v2_rates.npy"
 TRAIN_GRAMMAR_CACHE = Path(__file__).parent / "train_grammar_rates.npy"
+ALL_EMB_CACHE = Path(__file__).parent / "all_1265_mpnet_embeddings.npy"
+ALL_BGE_CACHE = Path(__file__).parent / "all_1265_bge_embeddings.npy"
+ALL_GTE_CACHE = Path(__file__).parent / "all_1265_gte_embeddings.npy"
+ALL_SPELL_V2_CACHE = Path(__file__).parent / "all_1265_spell_v2_rates.npy"
+ALL_LM_CACHE = Path(__file__).parent / "all_1265_gpt2_surprisal.npy"
 EXPERIMENTS_SUMMARY_PATH = Path(__file__).parent / "experiments_v2_summary.json"
+PHASE2_SELECTED_PATH = Path(__file__).parent / "experiments_phase2_selected.json"
 
 FEATURE_NAMES = [
     "word_count",
@@ -638,6 +644,135 @@ def fit_v2_model(
     }
 
 
+def fit_v3_lm_3enc_model(
+    df_all: pd.DataFrame,
+    X_emb: np.ndarray,
+    X_bge: np.ndarray,
+    X_gte: np.ndarray,
+    spell_v2: np.ndarray,
+    X_lm: np.ndarray,
+) -> dict[str, Any]:
+    """Fit Phase 2 winning model: TF-IDF(UK + distilgpt2 surprisal) + 1D 3-encoder stack + OOF Isotonic."""
+    from phase2_features import LM_FEATURE_NAMES
+
+    texts = build_combined_text(df_all)
+    y = df_all["Overall"].to_numpy(dtype=np.float64)
+    tasks = df_all["Task_Type"].astype(int).to_numpy()
+    groups = df_all["Prompt"].to_numpy()
+
+    X_18 = extract_features_batch(df_all)
+    X_num_lm = np.hstack([X_18, spell_v2.reshape(-1, 1), X_lm])
+
+    # 5-fold GroupKFold OOF predictions to fit low-dim 1D stacker and Isotonic calibrator cleanly
+    gkf = GroupKFold(n_splits=5, shuffle=True, random_state=42)
+    folds = list(gkf.split(df_all, y, groups=groups))
+
+    oof_tf = np.zeros(len(df_all), dtype=np.float64)
+    oof_mp = np.zeros(len(df_all), dtype=np.float64)
+    oof_bg = np.zeros(len(df_all), dtype=np.float64)
+    oof_gt = np.zeros(len(df_all), dtype=np.float64)
+
+    for tr_idx, val_idx in folds:
+        wv_f = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=15000, sublinear_tf=True)
+        cv_f = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=3, max_features=20000, sublinear_tf=True)
+        tr_t = [texts[i] for i in tr_idx]
+        va_t = [texts[i] for i in val_idx]
+        sc_f = StandardScaler()
+        Xs_tr = hstack([wv_f.fit_transform(tr_t), cv_f.fit_transform(tr_t), csr_matrix(sc_f.fit_transform(X_num_lm[tr_idx]))]).tocsr()
+        Xs_va = hstack([wv_f.transform(va_t), cv_f.transform(va_t), csr_matrix(sc_f.transform(X_num_lm[val_idx]))]).tocsr()
+        rt_f = Ridge(alpha=10.0, random_state=42).fit(Xs_tr, y[tr_idx])
+        oof_tf[val_idx] = np.clip(rt_f.predict(Xs_va), 0.0, 9.0)
+
+        for arr, out_arr in ((X_emb, oof_mp), (X_bge, oof_bg), (X_gte, oof_gt)):
+            rm_f = RidgeCV(alphas=np.array([0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0]))
+            rm_f.fit(arr[tr_idx], y[tr_idx])
+            out_arr[val_idx] = np.clip(rm_f.predict(arr[val_idx]), 0.0, 9.0)
+
+    # Fit OOF stacker + OOF calibrated scores across folds for leak-free calibration & conformal residuals
+    M_oof = np.column_stack([oof_tf, oof_mp, oof_bg, oof_gt])
+    oof_stack = np.zeros(len(df_all), dtype=np.float64)
+    for tr_idx, val_idx in folds:
+        sc_m = StandardScaler()
+        meta_f = RidgeCV(alphas=np.array([1.0, 5.0, 10.0, 25.0, 50.0, 100.0]))
+        meta_f.fit(sc_m.fit_transform(M_oof[tr_idx]), y[tr_idx])
+        oof_stack[val_idx] = np.clip(meta_f.predict(sc_m.transform(M_oof[val_idx])), 0.0, 9.0)
+
+    oof_cal = np.zeros(len(df_all), dtype=np.float64)
+    for tr_idx, val_idx in folds:
+        iso_f = IsotonicRegression(y_min=0.0, y_max=9.0, out_of_bounds="clip")
+        iso_f.fit(oof_stack[tr_idx], y[tr_idx])
+        oof_cal[val_idx] = iso_f.predict(oof_stack[val_idx])
+
+    # Final models trained on full pool
+    word_vec = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=15000, sublinear_tf=True)
+    char_vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=3, max_features=20000, sublinear_tf=True)
+    X_word = word_vec.fit_transform(texts)
+    X_char = char_vec.fit_transform(texts)
+    scaler = StandardScaler()
+    X_num_s = csr_matrix(scaler.fit_transform(X_num_lm))
+    reg_tfidf = Ridge(alpha=10.0, random_state=42).fit(hstack([X_word, X_char, X_num_s]).tocsr(), y)
+
+    reg_mpnet = RidgeCV(alphas=np.array([0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0])).fit(X_emb, y)
+    reg_bge = RidgeCV(alphas=np.array([0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0])).fit(X_bge, y)
+    reg_gte = RidgeCV(alphas=np.array([0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0])).fit(X_gte, y)
+
+    meta_scaler = StandardScaler()
+    meta_ridge = RidgeCV(alphas=np.array([1.0, 5.0, 10.0, 25.0, 50.0, 100.0])).fit(
+        meta_scaler.fit_transform(M_oof), y
+    )
+    calibrator = IsotonicRegression(y_min=0.0, y_max=9.0, out_of_bounds="clip").fit(oof_stack, y)
+
+    p2_summary: dict[str, Any] = {}
+    if PHASE2_SELECTED_PATH.exists():
+        with open(PHASE2_SELECTED_PATH, encoding="utf-8") as f:
+            data_p2 = json.load(f)
+            for item in data_p2.get("summaries", []):
+                if item.get("experiment") == "lm_3enc_stack":
+                    p2_summary = item
+                    break
+
+    provenance = {
+        "blend_weight_w": "meta_ridge_1d_stack",
+        "blend_cv_mae_curve": {},
+        "branch_config": "lm_3enc_stack",
+        "tail_model_adopted": False,
+        "calibration": {"method": "isotonic_oof", "applied": True},
+        "cv_mean_std": {
+            "experiment": "lm_3enc_stack",
+            "mae_mean": p2_summary.get("mae", 0.6002),
+            "mae_std": p2_summary.get("mae_std", 0.0043),
+            "within_0_5_mean": p2_summary.get("within_0_5", 66.51),
+            "qwk_mean": p2_summary.get("qwk", 0.6384),
+            "qwk_std": p2_summary.get("qwk_std", 0.0056),
+            "vs_v2_ci": p2_summary.get("vs_v2_ci", {}),
+        },
+        "test_metrics": p2_summary.get("extra_test_ids_fold", {}),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+    return {
+        "model_version": "v3_lm_3enc_stack_iso",
+        "branch_config": "lm_3enc_stack",
+        "word_vec": word_vec,
+        "char_vec": char_vec,
+        "scaler": scaler,
+        "reg_tfidf": reg_tfidf,
+        "reg_mpnet": reg_mpnet,
+        "reg_bge": reg_bge,
+        "reg_gte": reg_gte,
+        "meta_scaler": meta_scaler,
+        "meta_ridge": meta_ridge,
+        "isotonic_calibrator": calibrator,
+        "mpnet_model_name": "sentence-transformers/all-mpnet-base-v2",
+        "feature_names": FEATURE_NAMES + ["spelling_error_rate_v2"] + LM_FEATURE_NAMES,
+        "train_mean": float(np.mean(y)),
+        "oof_cal_preds": oof_cal,
+        "oof_y": y,
+        "oof_tasks": tasks,
+        "provenance": provenance,
+    }
+
+
 def predict_frozen_batch(
     model: dict[str, Any],
     essays: list[str],
@@ -646,7 +781,7 @@ def predict_frozen_batch(
     X_emb_precomputed: np.ndarray | None = None,
     apply_calibration: bool = True,
 ) -> np.ndarray:
-    """Predict batch overall bands for v1 or v2 artifacts."""
+    """Predict batch overall bands for v1, v2, or v3 artifacts."""
     ver = str(model.get("model_version", ""))
     if ver == "baseline_tfidf_ridge_v1":
         return predict_baseline(model, essays, prompts, tasks)
@@ -656,6 +791,37 @@ def predict_frozen_batch(
     X_char = model["char_vec"].transform(texts)
     X_18 = np.vstack([extract_text_features(e, p, t) for e, p, t in zip(essays, prompts, tasks)])
     spell = compute_spelling_rates_batch(essays, prompts)
+
+    if ver.startswith("v3_"):
+        from phase2_features import (
+            LOCAL_BGE_DIR,
+            LOCAL_GTE_DIR,
+            compute_lm_surprisal_batch,
+            encode_with_sentence_model,
+        )
+
+        X_lm = compute_lm_surprisal_batch(essays, max_length=512)
+        X_num = csr_matrix(model["scaler"].transform(np.hstack([X_18, spell.reshape(-1, 1), X_lm])))
+        pred_tfidf = np.clip(model["reg_tfidf"].predict(hstack([X_word, X_char, X_num]).tocsr()), 0.0, 9.0)
+
+        X_mp = (
+            X_emb_precomputed
+            if X_emb_precomputed is not None
+            else encode_essays_chunked(essays, tasks, model.get("mpnet_model_name"))
+        )
+        bge_src = LOCAL_BGE_DIR if LOCAL_BGE_DIR.exists() else "BAAI/bge-base-en-v1.5"
+        gte_src = LOCAL_GTE_DIR if LOCAL_GTE_DIR.exists() else "thenlper/gte-base"
+        X_bg = encode_with_sentence_model(bge_src, essays, tasks)
+        X_gt = encode_with_sentence_model(gte_src, essays, tasks)
+
+        p_mp = np.clip(model["reg_mpnet"].predict(X_mp), 0.0, 9.0)
+        p_bg = np.clip(model["reg_bge"].predict(X_bg), 0.0, 9.0)
+        p_gt = np.clip(model["reg_gte"].predict(X_gt), 0.0, 9.0)
+        M = np.column_stack([pred_tfidf, p_mp, p_bg, p_gt])
+        raw_blend = np.clip(model["meta_ridge"].predict(model["meta_scaler"].transform(M)), 0.0, 9.0)
+        if apply_calibration and model.get("isotonic_calibrator") is not None:
+            return np.clip(model["isotonic_calibrator"].predict(raw_blend), 0.0, 9.0)
+        return raw_blend
 
     if ver.startswith("v2_"):
         grammar = np.array([compute_grammar_heuristic_rate(e) for e in essays], dtype=np.float64)
@@ -685,10 +851,19 @@ def predict_frozen_batch(
 
 
 def load(path: str | os.PathLike = MODEL_PATH) -> dict[str, Any]:
-    """Load saved model artifact and warm up local sentence encoder if used."""
+    """Load saved model artifact and warm up local encoders if used."""
     model = joblib.load(path)
-    if str(model.get("model_version", "")) != "baseline_tfidf_ridge_v1":
+    ver = str(model.get("model_version", ""))
+    if ver != "baseline_tfidf_ridge_v1":
         _get_sentence_transformer(model.get("mpnet_model_name"))
+    if ver.startswith("v3_"):
+        from phase2_features import LOCAL_BGE_DIR, LOCAL_GTE_DIR, _get_lm, encode_with_sentence_model
+
+        _get_lm()
+        bge_src = LOCAL_BGE_DIR if LOCAL_BGE_DIR.exists() else "BAAI/bge-base-en-v1.5"
+        gte_src = LOCAL_GTE_DIR if LOCAL_GTE_DIR.exists() else "thenlper/gte-base"
+        encode_with_sentence_model(bge_src, ["warmup"], [2])
+        encode_with_sentence_model(gte_src, ["warmup"], [2])
     return model
 
 
@@ -701,40 +876,39 @@ def score(model: dict[str, Any], essay: str, prompt: str, task: int) -> float:
 def main() -> None:
     data_path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("data.csv")
     df = pd.read_csv(data_path)
-    train_df, test_df = get_or_create_split(df)
-    print(f"Total rows: {len(df)} | Train (CV pool): {len(train_df)} | Held-out test: {len(test_df)}")
-    print(f"Holdout IDs verified at {TEST_IDS_PATH}")
 
-    X_emb_cache = np.load(TRAIN_EMB_CACHE) if TRAIN_EMB_CACHE.exists() else None
-    if X_emb_cache is not None and len(X_emb_cache) != len(train_df):
-        X_emb_cache = None
+    if "--v2" in sys.argv:
+        train_df, test_df = get_or_create_split(df)
+        print(f"Total rows: {len(df)} | Train (CV pool): {len(train_df)} | Held-out test: {len(test_df)}")
+        X_emb_cache = np.load(TRAIN_EMB_CACHE) if TRAIN_EMB_CACHE.exists() else None
+        spell_cache = np.load(TRAIN_SPELL_V2_CACHE) if TRAIN_SPELL_V2_CACHE.exists() else None
+        grammar_cache = np.load(TRAIN_GRAMMAR_CACHE) if TRAIN_GRAMMAR_CACHE.exists() else None
+        artifact = fit_v2_model(
+            train_df,
+            branch_config="ridge",
+            blend_weight=0.6,
+            X_emb_precomputed=X_emb_cache if (X_emb_cache is not None and len(X_emb_cache) == len(train_df)) else None,
+            spell_precomputed=spell_cache if (spell_cache is not None and len(spell_cache) == len(train_df)) else None,
+            grammar_precomputed=grammar_cache if (grammar_cache is not None and len(grammar_cache) == len(train_df)) else None,
+        )
+    else:
+        from experiments import load_or_build_all_caches
+        from phase2_experiments import load_or_build_phase2_caches
 
-    spell_cache = np.load(TRAIN_SPELL_V2_CACHE) if TRAIN_SPELL_V2_CACHE.exists() else None
-    if spell_cache is not None and len(spell_cache) != len(train_df):
-        spell_cache = None
+        print(f"Fitting v3_lm_3enc_stack_iso on full merged dataset ({len(df)} rows)...", flush=True)
+        c0 = load_or_build_all_caches(df)
+        c2 = load_or_build_phase2_caches(df)
+        artifact = fit_v3_lm_3enc_model(
+            df,
+            X_emb=c0["X_emb"],
+            X_bge=c2["X_bge"],
+            X_gte=c2["X_gte"],
+            spell_v2=c0["spell_v2"],
+            X_lm=c2["X_lm"],
+        )
 
-    grammar_cache = np.load(TRAIN_GRAMMAR_CACHE) if TRAIN_GRAMMAR_CACHE.exists() else None
-    if grammar_cache is not None and len(grammar_cache) != len(train_df):
-        grammar_cache = None
-
-    branch_cfg = "ridge"
-    blend_w = 0.6
-    if EXPERIMENTS_SUMMARY_PATH.exists():
-        with open(EXPERIMENTS_SUMMARY_PATH, encoding="utf-8") as f:
-            s = json.load(f)
-            blend_w = float(s.get("blend_weight_w", 0.6))
-            branch_cfg = "lgbm" if s.get("use_lgbm_in_blend", False) else "ridge"
-
-    artifact = fit_v2_model(
-        train_df,
-        branch_config=branch_cfg,
-        blend_weight=blend_w,
-        X_emb_precomputed=X_emb_cache,
-        spell_precomputed=spell_cache,
-        grammar_precomputed=grammar_cache,
-    )
     joblib.dump(artifact, MODEL_PATH)
-    print(f"Saved v2 model ({artifact['model_version']}) to {MODEL_PATH}")
+    print(f"Saved model ({artifact['model_version']}) to {MODEL_PATH}")
     print("Provenance:", json.dumps(artifact["provenance"], indent=2))
 
 
