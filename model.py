@@ -281,6 +281,25 @@ def _is_known_with_uk_rules(word: str, spell: Any) -> bool:
     return False
 
 
+def compute_spelling_rate_v1_single(essay: str, prompt: str) -> float:
+    """Original v1 spelling error rate (pyspellchecker without UK whitelist or suffix rules)."""
+    spell = _get_spellchecker()
+    prompt_words = {w.lower() for w in WORD_RE.findall(str(prompt or "")) if w.isalpha()}
+    words = [w.lower() for w in WORD_RE.findall(str(essay or "")) if w.isalpha() and len(w) > 2]
+    if not words:
+        return 0.0
+    unknown = spell.unknown(words)
+    errors = sum(1 for w in words if (w in unknown and w not in prompt_words))
+    return float(errors / len(words))
+
+
+def compute_spelling_rates_v1_batch(essays: list[str], prompts: list[str]) -> np.ndarray:
+    return np.array(
+        [compute_spelling_rate_v1_single(e, p) for e, p in zip(essays, prompts)],
+        dtype=np.float64,
+    )
+
+
 def compute_spelling_rate_single(essay: str, prompt: str) -> float:
     """Compute fraction of unknown alphabetic words via pyspellchecker + British-English whitelist."""
     spell = _get_spellchecker()

@@ -1,34 +1,6 @@
-experiment,seed,mae,within_0_5,qwk,mae_continuous,mae_low_le_5,mae_mid_5.5_7.5,mae_high_ge_8,notes
-v1_baseline_blend_50_50,42,0.6646,63.32,0.478,0.6807,1.2117,0.4931,1.1497,v1 50/50 TF-IDF+v1_spell + MPNet
-v1_baseline_blend_50_50,101,0.6665,63.04,0.4754,0.6768,1.2297,0.495,1.1401,v1 50/50 TF-IDF+v1_spell + MPNet
-v1_baseline_blend_50_50,2026,0.6599,63.41,0.4764,0.6766,1.2477,0.4831,1.1433,v1 50/50 TF-IDF+v1_spell + MPNet
-v2_spell_uk_whitelist_50_50,42,0.6637,62.57,0.4849,0.6759,1.1937,0.4975,1.1338,v2 50/50 TF-IDF+UK_spell+grammar + MPNet
-v2_spell_uk_whitelist_50_50,101,0.6609,63.51,0.4847,0.6723,1.1982,0.4931,1.1338,v2 50/50 TF-IDF+UK_spell+grammar + MPNet
-v2_spell_uk_whitelist_50_50,2026,0.6538,63.98,0.4879,0.6722,1.2207,0.4831,1.121,v2 50/50 TF-IDF+UK_spell+grammar + MPNet
-feat_branch_ridge_only,42,0.6965,61.44,0.4451,0.7115,1.2342,0.5307,1.1592,18+UK_spell+grammar features + RidgeCV
-feat_branch_ridge_only,101,0.7022,61.26,0.435,0.7123,1.2568,0.5301,1.1847,18+UK_spell+grammar features + RidgeCV
-feat_branch_ridge_only,2026,0.6937,61.73,0.4502,0.711,1.2342,0.5263,1.1624,18+UK_spell+grammar features + RidgeCV
-feat_branch_lgbm_only,42,0.6862,63.13,0.4638,0.7002,1.2387,0.5514,0.9809,18+UK_spell+grammar+interactions + LightGBM
-feat_branch_lgbm_only,101,0.6989,61.44,0.4441,0.7116,1.2523,0.5539,1.0446,18+UK_spell+grammar+interactions + LightGBM
-feat_branch_lgbm_only,2026,0.7111,61.82,0.4401,0.715,1.2973,0.5702,1.0127,18+UK_spell+grammar+interactions + LightGBM
-blend_lgbm_feat_plus_mpnet,42,0.6731,61.35,0.4733,0.6876,1.1892,0.5113,1.1306,0.3 LightGBM_feats + 0.7 MPNet
-blend_lgbm_feat_plus_mpnet,101,0.6735,61.26,0.4681,0.6864,1.2162,0.5081,1.1306,0.3 LightGBM_feats + 0.7 MPNet
-blend_lgbm_feat_plus_mpnet,2026,0.6726,61.16,0.4721,0.6868,1.2658,0.5069,1.0955,0.3 LightGBM_feats + 0.7 MPNet
-blend_tfidf_lgbm_mpnet,42,0.6595,63.13,0.4858,0.6726,1.1982,0.4937,1.121,0.35 TF-IDF + 0.15 LightGBM_feats + 0.50 MPNet
-blend_tfidf_lgbm_mpnet,101,0.6665,62.85,0.4736,0.6703,1.2162,0.4981,1.1338,0.35 TF-IDF + 0.15 LightGBM_feats + 0.50 MPNet
-blend_tfidf_lgbm_mpnet,2026,0.6571,63.88,0.4776,0.67,1.2568,0.4837,1.1146,0.35 TF-IDF + 0.15 LightGBM_feats + 0.50 MPNet
-tail_two_stage_hard,42,0.8523,53.47,0.5072,0.8792,1.009,0.8584,0.7102,Two-stage region classifier -> region Ridge (hard)
-tail_two_stage_hard,101,0.8579,53.47,0.5023,0.8827,1.027,0.8584,0.7357,Two-stage region classifier -> region Ridge (hard)
-tail_two_stage_hard,2026,0.8771,53.19,0.4658,0.9041,1.1171,0.8697,0.7452,Two-stage region classifier -> region Ridge (hard)
-tail_two_stage_soft,42,0.6754,62.2,0.5708,0.6836,0.9459,0.6147,0.793,Two-stage region classifier -> region Ridge (soft)
-tail_two_stage_soft,101,0.6928,60.13,0.5604,0.6988,0.964,0.6328,0.8057,Two-stage region classifier -> region Ridge (soft)
-tail_two_stage_soft,2026,0.6881,60.98,0.5545,0.6973,0.991,0.6228,0.8057,Two-stage region classifier -> region Ridge (soft)
-blend_tfidf_v2_tail_soft,42,0.6543,63.88,0.5486,0.6637,1.0676,0.5445,0.9204,50/50 TF-IDF_v2 + two-stage soft tail MPNet
-blend_tfidf_v2_tail_soft,101,0.6665,63.7,0.5351,0.6718,1.1171,0.5526,0.9268,50/50 TF-IDF_v2 + two-stage soft tail MPNet
-blend_tfidf_v2_tail_soft,2026,0.667,63.41,0.5376,0.6711,1.1171,0.5533,0.9268,50/50 TF-IDF_v2 + two-stage soft tail MPNet
-tuned_blend_nested_cv,42,0.6698,62.2,0.4795,0.6759,1.2162,0.5,1.1465,Nested-CV tuned w (median w=0.6) TF-IDF_v2 + MPNet
-tuned_blend_nested_cv,101,0.6557,63.51,0.4863,0.6723,1.1982,0.4868,1.1306,Nested-CV tuned w (median w=0.6) TF-IDF_v2 + MPNet
-tuned_blend_nested_cv,2026,0.6538,63.98,0.4875,0.6722,1.2342,0.4812,1.121,Nested-CV tuned w (median w=0.6) TF-IDF_v2 + MPNet
-tuned_blend_plus_isotonic,42,0.6548,62.57,0.5266,0.6572,1.1396,0.5288,0.9522,Nested-CV tuned blend + out-of-fold IsotonicRegression
-tuned_blend_plus_isotonic,101,0.6374,64.35,0.5437,0.6575,1.0856,0.5182,0.9268,Nested-CV tuned blend + out-of-fold IsotonicRegression
-tuned_blend_plus_isotonic,2026,0.6431,64.35,0.5417,0.6553,1.1441,0.5175,0.9268,Nested-CV tuned blend + out-of-fold IsotonicRegression
+experiment,notes,mae,mae_std,within_0_5,within_0_5_std,qwk,qwk_std,mae_continuous,t1_mae,t1_within_0_5,t1_qwk,t2_mae,t2_within_0_5,t2_qwk,low_mae,low_qwk,mid_mae,mid_qwk,high_mae,high_qwk,mae_imp_vs_v2,mae_ci95_vs_v2,excludes_zero,extra_fold_mae,extra_fold_qwk
+v1_spell_no_whitelist_50_50,Real v1 spelling (no UK whitelist) 50/50 blend,0.6671,0.003,63.0833,0.4676,0.4856,0.0064,0.6783,0.6658,62.13,0.3671,0.6681,63.84,0.5106,1.2218,0.1026,0.4981,0.3426,1.1328,-0.0037,-0.0258,"[-0.0403, -0.0125]",False,0.696,0.4325
+v2_uk_whitelist_only_50_50,UK-whitelisted spelling only (no grammar heuristic) 50/50 blend,0.6605,0.0022,63.61,0.1838,0.4952,0.0039,0.6736,0.6568,62.6633,0.3793,0.6634,64.3533,0.5191,1.2086,0.1082,0.4942,0.3482,1.1172,-0.0032,-0.0192,"[-0.0328, -0.006]",False,0.696,0.4422
+v2_uk_whitelist_plus_grammar_50_50,UK-whitelisted spelling + grammar heuristic 50/50 blend,0.661,0.0027,63.61,0.297,0.4958,0.0049,0.6739,0.6577,62.72,0.3799,0.6636,64.3067,0.52,1.2047,0.1084,0.4951,0.3488,1.1189,-0.0026,-0.0198,"[-0.0327, -0.0066]",False,0.696,0.4422
+v2_active_baseline,Active v2: 0.6 TF-IDF(UK+grammar) + 0.4 MPNet + OOF Isotonic,0.6412,0.0065,64.69,0.4304,0.5641,0.0132,0.6556,0.661,63.2033,0.3975,0.6257,65.8667,0.6069,1.1102,0.1163,0.528,0.3723,0.8889,-0.0063,0.0,"[0.0, 0.0]",False,0.6457,0.5566
+v2_no_grammar_isotonic,Active v2 WITHOUT grammar_heuristic_rate,0.6443,0.0048,64.2967,0.3017,0.5619,0.0105,0.6569,0.6661,62.7233,0.3896,0.6271,65.5367,0.6071,1.1194,0.1143,0.5323,0.3689,0.8819,-0.0001,-0.003,"[-0.0067, 0.0007]",False,0.6407,0.5667
