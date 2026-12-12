@@ -1,8 +1,9 @@
-"""Streamlit frontend for IELTS Writing Grader & Feedback."""
+"""Streamlit frontend for IELTS Writing Grader & Feedback (v2)."""
 
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -14,25 +15,40 @@ from dotenv import load_dotenv
 from checks import check_essay, load_offtopic_checker
 from db import (
     compute_cache_key,
+    get_cached_embedding,
     get_cached_feedback,
+    get_cached_score,
     get_history as db_get_history,
     init_db,
+    save_cached_embedding,
     save_feedback_record,
     save_score_record,
 )
 from feedback import generate_feedback
-from model import MODEL_PATH, WORD_RE, load as load_model, score as score_essay
+from model import (
+    MODEL_PATH,
+    WORD_RE,
+    encode_essays_chunked,
+    load as load_model,
+    predict_frozen_batch,
+    round_to_half_band,
+)
 
 _DOTENV_PATH = Path(__file__).parent / ".env"
 if _DOTENV_PATH.exists():
     load_dotenv(dotenv_path=_DOTENV_PATH, override=False)
 API_BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+API_AUTH_KEY = os.getenv("API_AUTH_KEY", "").strip()
 
 st.set_page_config(
-    page_title="IELTS Writing Grader",
+    page_title="IELTS Writing Grader v2",
     page_icon="✍️",
     layout="wide",
 )
+
+
+def _api_headers() -> dict[str, str]:
+    return {"X-API-Key": API_AUTH_KEY} if API_AUTH_KEY else {}
 
 
 @st.cache_resource
@@ -56,7 +72,8 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
         resp = requests.post(
             f"{API_BASE_URL}/score",
             json={"task": int(task), "prompt": prompt, "essay": essay},
-            timeout=15,
+            headers=_api_headers(),
+            timeout=30,
         )
         if resp.status_code != 200:
             detail = resp.json().get("detail", resp.text)
@@ -67,20 +84,51 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
     if model is None:
         raise RuntimeError("Model artifact not found. Run `python model.py data.csv` first.")
     model_version = str(model.get("model_version", "unknown"))
-    overall = float(score_essay(model, essay, prompt, task))
-    check_res = check_essay(essay, prompt, task, overall, checker=checker)
     input_hash = compute_cache_key(essay, prompt, task, model_version)
+
+    cached_score = get_cached_score(input_hash, model_version)
+    if cached_score is not None:
+        return {
+            "id": cached_score["id"],
+            "cached": True,
+            "input_hash": input_hash,
+            "task": int(task),
+            "overall": cached_score["overall"],
+            "confidence": cached_score["confidence"],
+            "flags": cached_score["flags"],
+            "checks": cached_score["checks"],
+            "model_version": model_version,
+            "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
+        }
+
+    emb_pre = None
+    if model_version != "baseline_tfidf_ridge_v1":
+        cached_vec = get_cached_embedding(essay, task)
+        if cached_vec is not None:
+            emb_pre = cached_vec.reshape(1, -1)
+        else:
+            emb_pre = encode_essays_chunked([essay], [int(task)], model.get("mpnet_model_name"))
+            save_cached_embedding(essay, int(task), emb_pre[0])
+
+    raw_pred = predict_frozen_batch(
+        model, [essay], [prompt], [int(task)], X_emb_precomputed=emb_pre, apply_calibration=True
+    )[0]
+    overall = float(round_to_half_band(raw_pred))
+    check_res = check_essay(essay, prompt, task, overall, checker=checker)
     rec_id = save_score_record(
         input_hash=input_hash,
         task=task,
         prompt=prompt,
         essay=essay,
         overall=overall,
+        confidence=check_res["confidence"],
+        checks=check_res,
         flags=check_res["flags"],
         model_version=model_version,
     )
     return {
         "id": rec_id,
+        "cached": False,
         "input_hash": input_hash,
         "task": int(task),
         "overall": overall,
@@ -97,12 +145,31 @@ def _feedback_via_backend_or_local(task: int, prompt: str, essay: str, score_dat
         resp = requests.post(
             f"{API_BASE_URL}/feedback",
             json={"task": int(task), "prompt": prompt, "essay": essay},
-            timeout=250,
+            headers=_api_headers(),
+            timeout=60,
         )
         if resp.status_code != 200:
             detail = resp.json().get("detail", resp.text)
             raise ValueError(detail)
-        return resp.json()
+        data = resp.json()
+        if data.get("status") == "pending" and data.get("job_id"):
+            job_id = data["job_id"]
+            deadline = time.time() + 180.0
+            while time.time() < deadline:
+                poll = requests.get(
+                    f"{API_BASE_URL}/feedback/{job_id}",
+                    headers=_api_headers(),
+                    timeout=15,
+                )
+                if poll.status_code == 200:
+                    pdata = poll.json()
+                    if pdata.get("status") == "completed":
+                        return pdata
+                    if pdata.get("status") == "failed":
+                        raise RuntimeError(pdata.get("error") or "Feedback job failed.")
+                time.sleep(1.0)
+            raise TimeoutError("Timed out polling feedback job.")
+        return data
 
     model, checker = _get_local_resources()
     model_version = str(model.get("model_version", "unknown"))
@@ -127,6 +194,8 @@ def _feedback_via_backend_or_local(task: int, prompt: str, essay: str, score_dat
         prompt=prompt,
         essay=essay,
         overall=overall,
+        confidence=check_res["confidence"],
+        checks=check_res,
         feedback=fb,
         flags=check_res["flags"],
         model_version=model_version,
@@ -142,7 +211,12 @@ def _feedback_via_backend_or_local(task: int, prompt: str, essay: str, score_dat
 
 def _load_history(use_api: bool) -> list[dict[str, Any]]:
     if use_api:
-        resp = requests.get(f"{API_BASE_URL}/history", params={"limit": 100}, timeout=10)
+        resp = requests.get(
+            f"{API_BASE_URL}/history",
+            params={"limit": 100},
+            headers=_api_headers(),
+            timeout=10,
+        )
         if resp.status_code == 200:
             return resp.json().get("items", [])
     init_db()
@@ -190,7 +264,7 @@ def _render_feedback_section(fb_payload: dict[str, Any]) -> None:
 
 
 def main() -> None:
-    st.title("IELTS Writing Grader & Feedback")
+    st.title("IELTS Writing Grader & Feedback (v2)")
     st.caption(
         "Local vector + ML band predictor with criterion feedback. "
         "Note: Criterion scores are estimates and this is not an official IELTS score."
@@ -205,7 +279,12 @@ def main() -> None:
         )
 
     if page == "Score & Feedback":
-        task = st.radio("Select IELTS Task", [2, 1], format_func=lambda x: f"Task {x} ({'min 150 words' if x == 1 else 'min 250 words'})", horizontal=True)
+        task = st.radio(
+            "Select IELTS Task",
+            [2, 1],
+            format_func=lambda x: f"Task {x} ({'min 150 words' if x == 1 else 'min 250 words'})",
+            horizontal=True,
+        )
         prompt = st.text_area(
             "Writing Prompt",
             height=110,
@@ -239,7 +318,6 @@ def main() -> None:
                 st.error(f"Scoring error: {exc}")
                 return
 
-            # Display local score immediately
             c1, c2, c3, c4 = st.columns(4)
             c1.metric("Predicted Overall Band", f"{score_data['overall']:.1f}")
             c2.metric("Confidence", score_data["confidence"])

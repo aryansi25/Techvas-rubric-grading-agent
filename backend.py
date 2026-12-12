@@ -1,38 +1,71 @@
-"""FastAPI backend for IELTS Writing grading and feedback."""
+"""Hardened FastAPI backend: score/embedding caching, async /feedback jobs, circuit breaker, WAL SQLite, optional API key."""
 
 from __future__ import annotations
 
+import os
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+import numpy as np
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from pydantic import BaseModel
 
 from checks import check_essay, load_offtopic_checker
 from db import (
     compute_cache_key,
+    get_cached_embedding,
     get_cached_feedback,
+    get_cached_score,
+    get_feedback_job,
     get_history,
     init_db,
+    save_cached_embedding,
     save_feedback_record,
     save_score_record,
+    create_feedback_job,
+    update_feedback_job,
 )
-from feedback import generate_feedback
-from model import MODEL_PATH, WORD_RE, load as load_model, score as score_essay
+from feedback import CIRCUIT_BREAKER, generate_feedback, is_ollama_available
+from model import (
+    MODEL_PATH,
+    WORD_RE,
+    encode_essays_chunked,
+    load as load_model,
+    predict_frozen_batch,
+    round_to_half_band,
+)
+
+_DOTENV_PATH = Path(__file__).parent / ".env"
+if _DOTENV_PATH.exists():
+    load_dotenv(dotenv_path=_DOTENV_PATH, override=False)
 
 STATE: dict[str, Any] = {
     "model": None,
     "checker": None,
 }
+EXECUTOR = ThreadPoolExecutor(max_workers=2)
 
 
 class ScoreRequest(BaseModel):
-    task: int = Field(..., ge=1, le=2)
+    task: int
     prompt: str = ""
     essay: str = ""
 
 
-def _validate_text(prompt: str, essay: str) -> None:
+def verify_api_key(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> None:
+    """Enforce X-API-Key when API_AUTH_KEY is configured in environment; disabled in dev if unset."""
+    expected = os.getenv("API_AUTH_KEY", "").strip()
+    if expected and x_api_key != expected:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key.")
+
+
+def _validate_text(task: int, prompt: str, essay: str) -> None:
+    if task not in (1, 2):
+        raise HTTPException(status_code=400, detail="Task must be 1 or 2.")
     if not prompt or not prompt.strip():
         raise HTTPException(status_code=400, detail="Prompt cannot be empty.")
     if not essay or not essay.strip():
@@ -56,6 +89,105 @@ def _get_loaded_model() -> dict[str, Any]:
     return STATE["model"]
 
 
+def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
+    model = _get_loaded_model()
+    model_version = str(model.get("model_version", "unknown"))
+    input_hash = compute_cache_key(req.essay, req.prompt, req.task, model_version)
+
+    cached_score = get_cached_score(input_hash, model_version)
+    if cached_score is not None:
+        return {
+            "id": cached_score["id"],
+            "cached": True,
+            "input_hash": input_hash,
+            "task": req.task,
+            "overall": cached_score["overall"],
+            "confidence": cached_score["confidence"],
+            "flags": cached_score["flags"],
+            "checks": cached_score["checks"],
+            "model_version": model_version,
+            "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
+        }
+
+    # Check embedding cache for MPNet-enabled models
+    emb_pre = None
+    if str(model_version) != "baseline_tfidf_ridge_v1":
+        cached_vec = get_cached_embedding(req.essay, req.task)
+        if cached_vec is not None:
+            emb_pre = cached_vec.reshape(1, -1)
+        else:
+            emb_pre = encode_essays_chunked([req.essay], [req.task], model.get("mpnet_model_name"))
+            save_cached_embedding(req.essay, req.task, emb_pre[0])
+
+    raw_pred = predict_frozen_batch(
+        model, [req.essay], [req.prompt], [req.task], X_emb_precomputed=emb_pre, apply_calibration=True
+    )[0]
+    overall = float(round_to_half_band(raw_pred))
+    check_res = check_essay(
+        req.essay, req.prompt, req.task, overall, checker=STATE.get("checker")
+    )
+    record_id = save_score_record(
+        input_hash=input_hash,
+        task=req.task,
+        prompt=req.prompt,
+        essay=req.essay,
+        overall=overall,
+        confidence=check_res["confidence"],
+        checks=check_res,
+        flags=check_res["flags"],
+        model_version=model_version,
+    )
+    return {
+        "id": record_id,
+        "cached": False,
+        "input_hash": input_hash,
+        "task": req.task,
+        "overall": overall,
+        "confidence": check_res["confidence"],
+        "flags": check_res["flags"],
+        "checks": check_res,
+        "model_version": model_version,
+        "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
+    }
+
+
+def _run_feedback_job(
+    job_id: str,
+    req: ScoreRequest,
+    score_info: dict[str, Any],
+) -> None:
+    try:
+        fb = generate_feedback(
+            essay=req.essay,
+            prompt=req.prompt,
+            task=req.task,
+            overall_band=score_info["overall"],
+            checks=score_info["checks"],
+        )
+        save_feedback_record(
+            input_hash=score_info["input_hash"],
+            task=req.task,
+            prompt=req.prompt,
+            essay=req.essay,
+            overall=score_info["overall"],
+            confidence=score_info["confidence"],
+            checks=score_info["checks"],
+            feedback=fb,
+            flags=score_info["flags"],
+            model_version=score_info["model_version"],
+        )
+        result_payload = {
+            "cached": False,
+            "input_hash": score_info["input_hash"],
+            "overall": score_info["overall"],
+            "model_version": score_info["model_version"],
+            "feedback": fb,
+        }
+        update_feedback_job(job_id, status="completed", result=result_payload)
+    except Exception as exc:
+        update_feedback_job(job_id, status="failed", error=f"{type(exc).__name__}: {exc}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -66,8 +198,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="IELTS Writing Grader & Feedback API",
-    version="1.0.0",
+    title="IELTS Writing Grader & Feedback API (v2)",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -81,94 +213,113 @@ def health() -> dict[str, Any]:
         "model_loaded": model_loaded,
         "model_version": model_version,
         "offtopic_checker_loaded": STATE["checker"] is not None,
+        "circuit_breaker": CIRCUIT_BREAKER.status(),
+        "auth_enabled": bool(os.getenv("API_AUTH_KEY", "").strip()),
     }
 
 
-@app.post("/score")
+@app.post("/score", dependencies=[Depends(verify_api_key)])
 def score_endpoint(req: ScoreRequest) -> dict[str, Any]:
-    _validate_text(req.prompt, req.essay)
-    model = _get_loaded_model()
-    model_version = str(model.get("model_version", "unknown"))
-
-    overall = float(score_essay(model, req.essay, req.prompt, req.task))
-    check_res = check_essay(
-        req.essay, req.prompt, req.task, overall, checker=STATE.get("checker")
-    )
-    input_hash = compute_cache_key(req.essay, req.prompt, req.task, model_version)
-
-    record_id = save_score_record(
-        input_hash=input_hash,
-        task=req.task,
-        prompt=req.prompt,
-        essay=req.essay,
-        overall=overall,
-        flags=check_res["flags"],
-        model_version=model_version,
-    )
-
-    return {
-        "id": record_id,
-        "input_hash": input_hash,
-        "task": req.task,
-        "overall": overall,
-        "confidence": check_res["confidence"],
-        "flags": check_res["flags"],
-        "checks": check_res,
-        "model_version": model_version,
-        "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
-    }
+    _validate_text(req.task, req.prompt, req.essay)
+    init_db()
+    return _score_with_cache(req)
 
 
-@app.post("/feedback")
-def feedback_endpoint(req: ScoreRequest) -> dict[str, Any]:
-    _validate_text(req.prompt, req.essay)
-    model = _get_loaded_model()
-    model_version = str(model.get("model_version", "unknown"))
-
-    overall = float(score_essay(model, req.essay, req.prompt, req.task))
-    check_res = check_essay(
-        req.essay, req.prompt, req.task, overall, checker=STATE.get("checker")
-    )
-    input_hash = compute_cache_key(req.essay, req.prompt, req.task, model_version)
+@app.post("/feedback", dependencies=[Depends(verify_api_key)])
+def feedback_endpoint(
+    req: ScoreRequest,
+    async_mode: bool | None = Query(default=None),
+) -> dict[str, Any]:
+    _validate_text(req.task, req.prompt, req.essay)
+    init_db()
+    score_info = _score_with_cache(req)
+    input_hash = score_info["input_hash"]
+    model_version = score_info["model_version"]
+    job_id = uuid.uuid4().hex
 
     cached = get_cached_feedback(input_hash, model_version)
     if cached is not None:
-        return {
+        result_payload = {
+            "job_id": job_id,
+            "status": "completed",
             "cached": True,
             "input_hash": input_hash,
-            "overall": overall,
+            "overall": score_info["overall"],
             "model_version": model_version,
             "feedback": cached,
         }
+        create_feedback_job(job_id, input_hash, model_version, status="completed", result=result_payload)
+        return result_payload
 
+    # Use async job when explicitly requested OR when local Ollama is reachable
+    run_async = async_mode if async_mode is not None else is_ollama_available()
+    if run_async:
+        create_feedback_job(job_id, input_hash, model_version, status="pending")
+        EXECUTOR.submit(_run_feedback_job, job_id, req, score_info)
+        return {
+            "job_id": job_id,
+            "status": "pending",
+            "cached": False,
+            "input_hash": input_hash,
+            "overall": score_info["overall"],
+            "model_version": model_version,
+        }
+
+    # Synchronous fallback path when Ollama is unavailable (keeps smoke tests & template fallback instant)
     fb = generate_feedback(
         essay=req.essay,
         prompt=req.prompt,
         task=req.task,
-        overall_band=overall,
-        checks=check_res,
+        overall_band=score_info["overall"],
+        checks=score_info["checks"],
     )
     save_feedback_record(
         input_hash=input_hash,
         task=req.task,
         prompt=req.prompt,
         essay=req.essay,
-        overall=overall,
+        overall=score_info["overall"],
+        confidence=score_info["confidence"],
+        checks=score_info["checks"],
         feedback=fb,
-        flags=check_res["flags"],
+        flags=score_info["flags"],
         model_version=model_version,
     )
-
-    return {
+    result_payload = {
+        "job_id": job_id,
+        "status": "completed",
         "cached": False,
         "input_hash": input_hash,
-        "overall": overall,
+        "overall": score_info["overall"],
         "model_version": model_version,
         "feedback": fb,
     }
+    create_feedback_job(job_id, input_hash, model_version, status="completed", result=result_payload)
+    return result_payload
 
 
-@app.get("/history")
+@app.get("/feedback/{job_id}", dependencies=[Depends(verify_api_key)])
+def feedback_status_endpoint(job_id: str) -> dict[str, Any]:
+    init_db()
+    job = get_feedback_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Feedback job '{job_id}' not found.")
+    if job["status"] == "completed" and isinstance(job.get("result"), dict):
+        return {
+            "job_id": job_id,
+            "status": "completed",
+            **job["result"],
+        }
+    return {
+        "job_id": job_id,
+        "status": job["status"],
+        "input_hash": job["input_hash"],
+        "model_version": job["model_version"],
+        "error": job["error"],
+    }
+
+
+@app.get("/history", dependencies=[Depends(verify_api_key)])
 def history_endpoint(limit: int = 50) -> dict[str, Any]:
     init_db()
     rows = get_history(limit=limit)

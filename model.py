@@ -1,9 +1,7 @@
-"""IELTS Writing scoring model: frozen CV-winning blend + baseline helpers.
+"""IELTS Writing scoring model v2: TF-IDF + UK-whitelisted features + chunked MPNet + Isotonic calibration.
 
-Frozen architecture (selected via grouped 5-fold CV on training pool):
-    50/50 blend of:
-      1) TF-IDF (word 1-2 grams + char_wb 3-5 grams) + 18 text features + pyspellchecker error rate + Ridge(alpha=10.0)
-      2) Chunk-averaged sentence embeddings (all-mpnet-base-v2) + RidgeCV
+Supports configurable feature branch ("ridge" | "lgbm"), nested-CV tuned blend weight w,
+and OOF-fitted IsotonicRegression calibration with full artifact provenance.
 
 Usage:
     python model.py data.csv
@@ -15,17 +13,21 @@ Exposes:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import joblib
 import numpy as np
 import pandas as pd
+from lightgbm import LGBMRegressor
 from scipy.sparse import csr_matrix, hstack
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import Ridge, RidgeCV
 from sklearn.metrics import cohen_kappa_score, mean_absolute_error
 from sklearn.model_selection import GroupKFold, GroupShuffleSplit
@@ -35,7 +37,9 @@ MODEL_PATH = Path(__file__).parent / "model_artifact.joblib"
 TEST_IDS_PATH = Path(__file__).parent / "test_ids.csv"
 LOCAL_MPNET_DIR = Path(__file__).parent / "local_mpnet_model"
 TRAIN_EMB_CACHE = Path(__file__).parent / "train_mpnet_embeddings.npy"
-TRAIN_SPELL_CACHE = Path(__file__).parent / "train_spell_rates.npy"
+TRAIN_SPELL_V2_CACHE = Path(__file__).parent / "train_spell_v2_rates.npy"
+TRAIN_GRAMMAR_CACHE = Path(__file__).parent / "train_grammar_rates.npy"
+EXPERIMENTS_SUMMARY_PATH = Path(__file__).parent / "experiments_v2_summary.json"
 
 FEATURE_NAMES = [
     "word_count",
@@ -97,6 +101,38 @@ WORD_RE = re.compile(r"[A-Za-z0-9]+(?:'[A-Za-z]+)?")
 SENT_SPLIT_RE = re.compile(r"[.!?]+(?:\s+|$)")
 PUNCT_RE = re.compile(r"[,;:!?\-()]")
 
+UK_IELTS_WHITELIST = {
+    "whilst", "amongst", "amidst", "learnt", "burnt", "dreamt", "spelt", "spoilt",
+    "leapt", "knelt", "smelt", "dwelt", "colour", "colours", "coloured", "colourful",
+    "favour", "favours", "favoured", "favourite", "favourites", "honour", "honours",
+    "honoured", "behaviour", "behaviours", "behavioural", "neighbour", "neighbours",
+    "neighbourhood", "neighbourhoods", "labour", "labours", "harbour", "harbours",
+    "humour", "rumour", "vigour", "odour", "savour", "endeavour", "endeavours",
+    "centre", "centres", "centred", "theatre", "theatres", "metre", "metres",
+    "kilometre", "kilometres", "centimetre", "centimetres", "millimetre", "litre",
+    "litres", "fibre", "fibres", "programme", "programmes", "programmed", "grey",
+    "tyre", "tyres", "aeroplane", "aeroplanes", "cheque", "cheques", "plough",
+    "mould", "storey", "storeys", "kerb", "pyjamas", "aluminium", "speciality",
+    "specialities", "ageing", "jewellery", "skilful", "fulfil", "fulfilled",
+    "fulfilment", "enrol", "enrolled", "enrolment", "defence", "offence",
+    "pretence", "licence", "practise", "practised", "practising", "analyse",
+    "analysed", "analysing", "paralyse", "catalyse", "towards", "forwards",
+    "backwards", "afterwards", "ielts", "hrs", "mins", "secs", "uk", "usa", "eu",
+    "un", "covid", "smartphone", "smartphones", "online", "internet", "website",
+    "websites", "ecommerce", "podcast", "podcasts", "email", "emails", "app",
+    "apps", "dataset", "datasets", "workplace", "lifestyle", "lifestyles",
+    "healthcare", "wellbeing", "crowdfunding", "multitasking", "biodiversity",
+    "sustainability", "urbanisation", "globalisation", "modernisation",
+    "industrialisation", "digitalisation", "organisation", "organisations",
+    "organised", "organise", "recognise", "recognised", "recognises",
+    "unrecognisable", "minimise", "maximise", "prioritise", "criticise",
+    "subsidise", "subsidised", "normalise", "normalises", "emphasise", "realise",
+    "realised", "specialise", "utilised", "categorise", "travelling", "travelled",
+    "traveller", "travellers", "cancelled", "cancelling", "counselling",
+    "counsellor", "modelling", "modelled", "labelling", "labelled", "focussed",
+    "benefitted", "persuasive", "per", "cent",
+}
+
 _SPELL_SINGLETON = None
 _ST_SINGLETON: dict[str, Any] = {}
 
@@ -117,10 +153,7 @@ def _get_sentence_transformer(model_name_or_path: str | None = None):
     if target not in _ST_SINGLETON:
         from sentence_transformers import SentenceTransformer
 
-        if not Path(target).exists() and LOCAL_MPNET_DIR.exists():
-            target_load = str(LOCAL_MPNET_DIR)
-        else:
-            target_load = target
+        target_load = str(LOCAL_MPNET_DIR) if (not Path(target).exists() and LOCAL_MPNET_DIR.exists()) else target
         _ST_SINGLETON[target] = SentenceTransformer(target_load)
     return _ST_SINGLETON[target]
 
@@ -156,7 +189,6 @@ def extract_text_features(essay: str, prompt: str, task: int | str) -> np.ndarra
         number_count = float(sum(1 for w in words if any(c.isdigit() for c in w)))
     else:
         avg_word_len = 0.0
-        lower_words = []
         unique_words = set()
         ttr = 0.0
         root_ttr = 0.0
@@ -230,15 +262,38 @@ def extract_features_batch(df: pd.DataFrame) -> np.ndarray:
     return np.vstack(rows)
 
 
+def _is_known_with_uk_rules(word: str, spell: Any) -> bool:
+    """Return True if word is known by pyspellchecker, UK whitelist, or standard UK->US inflection."""
+    if word in UK_IELTS_WHITELIST or word in spell:
+        return True
+    for uk_suf, us_suf in (
+        ("isation", "ization"), ("isations", "izations"), ("ised", "ized"),
+        ("ises", "izes"), ("ising", "izing"), ("ise", "ize"),
+        ("ysed", "yzed"), ("ysing", "yzing"), ("yse", "yze"),
+        ("our", "or"), ("ours", "ors"), ("oured", "ored"), ("ouring", "oring"),
+        ("re", "er"), ("res", "ers"),
+        ("lling", "ling"), ("lled", "led"), ("ller", "ler"),
+        ("mme", "m"), ("mmes", "ms"),
+    ):
+        if word.endswith(uk_suf) and len(word) > len(uk_suf) + 2:
+            if (word[: -len(uk_suf)] + us_suf) in spell:
+                return True
+    return False
+
+
 def compute_spelling_rate_single(essay: str, prompt: str) -> float:
-    """Compute fraction of unknown alphabetic words via pyspellchecker (ignoring prompt tokens)."""
+    """Compute fraction of unknown alphabetic words via pyspellchecker + British-English whitelist."""
     spell = _get_spellchecker()
     prompt_words = {w.lower() for w in WORD_RE.findall(str(prompt or "")) if w.isalpha()}
     words = [w.lower() for w in WORD_RE.findall(str(essay or "")) if w.isalpha() and len(w) > 2]
     if not words:
         return 0.0
     unknown = spell.unknown(words)
-    errors = sum(1 for w in words if (w in unknown and w not in prompt_words))
+    errors = sum(
+        1
+        for w in words
+        if (w in unknown and w not in prompt_words and not _is_known_with_uk_rules(w, spell))
+    )
     return float(errors / len(words))
 
 
@@ -246,6 +301,49 @@ def compute_spelling_rates_batch(essays: list[str], prompts: list[str]) -> np.nd
     return np.array(
         [compute_spelling_rate_single(e, p) for e, p in zip(essays, prompts)],
         dtype=np.float64,
+    )
+
+
+def compute_grammar_heuristic_rate(essay: str) -> float:
+    """Lightweight mechanical/grammar heuristic rate (no Java dependency)."""
+    text = str(essay or "").strip()
+    words = [w.lower() for w in WORD_RE.findall(text) if w.isalpha()]
+    if not words:
+        return 0.0
+    issues = 0
+    for a, b in zip(words, words[1:]):
+        if a == b and a not in {"had", "that"}:
+            issues += 1
+    issues += len(re.findall(r"[a-z][,;:.!?][A-Za-z]", text))
+    issues += len(re.findall(r"[.!?]\s+[a-z]", text))
+    return float(issues / len(words))
+
+
+def extract_interaction_features(X_18: np.ndarray, spell_rates: np.ndarray) -> np.ndarray:
+    """Build nonlinear length/lexical/error interaction features for tree models (LightGBM)."""
+    word_count = X_18[:, 0]
+    sentence_count = np.maximum(X_18[:, 2], 1.0)
+    avg_sentence_len = X_18[:, 5]
+    std_sentence_len = X_18[:, 6]
+    root_ttr = X_18[:, 8]
+    long_word_ratio = X_18[:, 9]
+    prompt_overlap = X_18[:, 15]
+    task_type = X_18[:, 16]
+    min_words = np.where(task_type == 1.0, 150.0, 250.0)
+
+    return np.column_stack(
+        [
+            X_18,
+            spell_rates,
+            word_count / min_words,
+            word_count * task_type,
+            root_ttr * np.log1p(word_count),
+            spell_rates * word_count,
+            std_sentence_len / np.maximum(avg_sentence_len, 1.0),
+            prompt_overlap * word_count,
+            long_word_ratio * root_ttr,
+            word_count / sentence_count,
+        ]
     )
 
 
@@ -349,25 +447,19 @@ def build_combined_text(df: pd.DataFrame) -> list[str]:
 def fit_baseline_pipeline(train_df: pd.DataFrame, alpha: float = 10.0) -> dict[str, Any]:
     """Fit baseline TF-IDF word + char + 18 scaled features + Ridge."""
     texts = build_combined_text(train_df)
-    word_vec = TfidfVectorizer(
-        ngram_range=(1, 2), min_df=2, max_features=15000, sublinear_tf=True
-    )
-    char_vec = TfidfVectorizer(
-        analyzer="char_wb", ngram_range=(3, 5), min_df=3, max_features=20000, sublinear_tf=True
-    )
+    word_vec = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=15000, sublinear_tf=True)
+    char_vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=3, max_features=20000, sublinear_tf=True)
     X_word = word_vec.fit_transform(texts)
     X_char = char_vec.fit_transform(texts)
 
     X_num_raw = extract_features_batch(train_df)
     scaler = StandardScaler()
     X_num = csr_matrix(scaler.fit_transform(X_num_raw))
-
     X = hstack([X_word, X_char, X_num]).tocsr()
     y = train_df["Overall"].to_numpy(dtype=np.float64)
 
     reg = Ridge(alpha=alpha, random_state=42)
     reg.fit(X, y)
-
     return {
         "model_version": "baseline_tfidf_ridge_v1",
         "word_vec": word_vec,
@@ -385,82 +477,145 @@ def predict_baseline(model: dict[str, Any], essays: list[str], prompts: list[str
     X_char = model["char_vec"].transform(texts)
     X_num_raw = np.vstack([extract_text_features(e, p, t) for e, p, t in zip(essays, prompts, tasks)])
     X_num = csr_matrix(model["scaler"].transform(X_num_raw))
-    X = hstack([X_word, X_char, X_num]).tocsr()
-    preds = model["reg"].predict(X)
+    preds = model["reg"].predict(hstack([X_word, X_char, X_num]).tocsr())
     return np.clip(preds, 0.0, 9.0)
 
 
 def cross_validate_baseline(train_df: pd.DataFrame, alpha: float = 10.0) -> tuple[dict[str, float], np.ndarray]:
-    """Run deterministic 5-fold GroupKFold CV grouped by Prompt on train_df."""
     gkf = GroupKFold(n_splits=5)
     oof_preds = np.zeros(len(train_df), dtype=np.float64)
     y = train_df["Overall"].to_numpy(dtype=np.float64)
-
     for tr_idx, val_idx in gkf.split(train_df, y, groups=train_df["Prompt"]):
-        fold_train = train_df.iloc[tr_idx].reset_index(drop=True)
+        fold_model = fit_baseline_pipeline(train_df.iloc[tr_idx].reset_index(drop=True), alpha=alpha)
         fold_val = train_df.iloc[val_idx].reset_index(drop=True)
-        fold_model = fit_baseline_pipeline(fold_train, alpha=alpha)
         oof_preds[val_idx] = predict_baseline(
-            fold_model,
-            fold_val["Essay"].tolist(),
-            fold_val["Prompt"].tolist(),
-            fold_val["Task_Type"].tolist(),
+            fold_model, fold_val["Essay"].tolist(), fold_val["Prompt"].tolist(), fold_val["Task_Type"].tolist()
         )
-
-    metrics = compute_metrics(y, oof_preds)
-    return metrics, oof_preds
+    return compute_metrics(y, oof_preds), oof_preds
 
 
-def fit_frozen_model(
+def fit_v2_model(
     train_df: pd.DataFrame,
+    branch_config: str = "ridge",
+    blend_weight: float = 0.6,
     X_emb_precomputed: np.ndarray | None = None,
     spell_precomputed: np.ndarray | None = None,
+    grammar_precomputed: np.ndarray | None = None,
 ) -> dict[str, Any]:
-    """Fit the CV-selected blend: (TF-IDF + 18 features + spelling rate + Ridge) + (chunked MPNet + RidgeCV)."""
+    """Fit v2 scorer: configurable feature branch + chunked MPNet + OOF Isotonic calibration."""
+    if branch_config not in ("ridge", "lgbm"):
+        raise ValueError("branch_config must be 'ridge' or 'lgbm'")
+
     texts = build_combined_text(train_df)
     essays = train_df["Essay"].astype(str).tolist()
     prompts = train_df["Prompt"].astype(str).tolist()
     tasks = train_df["Task_Type"].astype(int).tolist()
+    y = train_df["Overall"].to_numpy(dtype=np.float64)
+    groups = train_df["Prompt"].to_numpy()
+
+    X_18 = extract_features_batch(train_df)
+    spell_rates = (
+        spell_precomputed
+        if (spell_precomputed is not None and len(spell_precomputed) == len(train_df))
+        else compute_spelling_rates_batch(essays, prompts)
+    )
+    grammar_rates = (
+        grammar_precomputed
+        if (grammar_precomputed is not None and len(grammar_precomputed) == len(train_df))
+        else np.array([compute_grammar_heuristic_rate(e) for e in essays], dtype=np.float64)
+    )
+    X_num_raw = np.hstack([X_18, spell_rates.reshape(-1, 1), grammar_rates.reshape(-1, 1)])
 
     word_vec = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=15000, sublinear_tf=True)
     char_vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=3, max_features=20000, sublinear_tf=True)
     X_word = word_vec.fit_transform(texts)
     X_char = char_vec.fit_transform(texts)
 
-    X_18 = extract_features_batch(train_df)
-    if spell_precomputed is not None and len(spell_precomputed) == len(train_df):
-        spell_rates = spell_precomputed
-    else:
-        spell_rates = compute_spelling_rates_batch(essays, prompts)
-
-    X_num_raw = np.hstack([X_18, spell_rates.reshape(-1, 1)])
     scaler = StandardScaler()
     X_num = csr_matrix(scaler.fit_transform(X_num_raw))
-
     X_sparse = hstack([X_word, X_char, X_num]).tocsr()
-    y = train_df["Overall"].to_numpy(dtype=np.float64)
 
     reg_tfidf = Ridge(alpha=10.0, random_state=42)
     reg_tfidf.fit(X_sparse, y)
 
-    if X_emb_precomputed is not None and len(X_emb_precomputed) == len(train_df):
-        X_emb = X_emb_precomputed
-    else:
-        X_emb = encode_essays_chunked(essays, tasks)
+    lgbm_model = None
+    if branch_config == "lgbm":
+        X_inter = np.column_stack([extract_interaction_features(X_18, spell_rates), grammar_rates])
+        lgbm_model = LGBMRegressor(
+            n_estimators=120, learning_rate=0.05, num_leaves=15, min_child_samples=20,
+            subsample_for_bin=500, colsample_bytree=0.8, subsample=0.8,
+            reg_alpha=1.0, reg_lambda=5.0, random_state=42, verbose=-1,
+        )
+        lgbm_model.fit(X_inter, y)
 
+    X_emb = (
+        X_emb_precomputed
+        if (X_emb_precomputed is not None and len(X_emb_precomputed) == len(train_df))
+        else encode_essays_chunked(essays, tasks)
+    )
     reg_mpnet = RidgeCV(alphas=np.array([0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0]))
     reg_mpnet.fit(X_emb, y)
 
+    # Fit out-of-fold IsotonicRegression calibrator on training pool (zero leakage)
+    gkf = GroupKFold(n_splits=5, shuffle=True, random_state=42)
+    oof_raw = np.zeros(len(train_df), dtype=np.float64)
+    for tr_idx, val_idx in gkf.split(train_df, y, groups=groups):
+        wv_f = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=15000, sublinear_tf=True)
+        cv_f = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=3, max_features=20000, sublinear_tf=True)
+        tr_t = [texts[i] for i in tr_idx]
+        va_t = [texts[i] for i in val_idx]
+        sc_f = StandardScaler()
+        Xs_tr = hstack([wv_f.fit_transform(tr_t), cv_f.fit_transform(tr_t), csr_matrix(sc_f.fit_transform(X_num_raw[tr_idx]))]).tocsr()
+        Xs_va = hstack([wv_f.transform(va_t), cv_f.transform(va_t), csr_matrix(sc_f.transform(X_num_raw[val_idx]))]).tocsr()
+        rt_f = Ridge(alpha=10.0, random_state=42)
+        rt_f.fit(Xs_tr, y[tr_idx])
+        p_t = np.clip(rt_f.predict(Xs_va), 0.0, 9.0)
+
+        rm_f = RidgeCV(alphas=np.array([0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0]))
+        rm_f.fit(X_emb[tr_idx], y[tr_idx])
+        p_m = np.clip(rm_f.predict(X_emb[val_idx]), 0.0, 9.0)
+        oof_raw[val_idx] = blend_weight * p_t + (1.0 - blend_weight) * p_m
+
+    calibrator = IsotonicRegression(y_min=0.0, y_max=9.0, out_of_bounds="clip")
+    calibrator.fit(oof_raw, y)
+
+    # Load CV provenance from experiments_v2_summary.json if available
+    exp_summary: dict[str, Any] = {}
+    if EXPERIMENTS_SUMMARY_PATH.exists():
+        with open(EXPERIMENTS_SUMMARY_PATH, encoding="utf-8") as f:
+            exp_summary = json.load(f)
+
+    provenance = {
+        "blend_weight_w": float(blend_weight),
+        "blend_cv_mae_curve": exp_summary.get("blend_cv_mae_curve", {}),
+        "branch_config": branch_config,
+        "tail_model_adopted": bool(exp_summary.get("adopt_tail_model", False)),
+        "calibration": {
+            "method": "isotonic_oof",
+            "applied": True,
+            "ece_pre_calibration": exp_summary.get("ece_pre_calibration", {}),
+            "ece_post_calibration": exp_summary.get("ece_post_calibration", {}),
+        },
+        "cv_mean_std": exp_summary.get("v2_isotonic_cv", {}),
+        "test_metrics": None,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
     return {
-        "model_version": "tfidf_spell_mpnet_ridge_blend_v1",
+        "model_version": f"v2_tfidf_uk_spell_mpnet_{branch_config}_iso",
+        "branch_config": branch_config,
+        "blend_weight": float(blend_weight),
         "word_vec": word_vec,
         "char_vec": char_vec,
         "scaler": scaler,
         "reg_tfidf": reg_tfidf,
+        "lgbm_model": lgbm_model,
         "reg_mpnet": reg_mpnet,
+        "isotonic_calibrator": calibrator,
         "mpnet_model_name": "sentence-transformers/all-mpnet-base-v2",
-        "feature_names": FEATURE_NAMES + ["spelling_error_rate"],
+        "feature_names": FEATURE_NAMES + ["spelling_error_rate_v2", "grammar_heuristic_rate"],
         "train_mean": float(np.mean(y)),
+        "provenance": provenance,
     }
 
 
@@ -470,39 +625,57 @@ def predict_frozen_batch(
     prompts: list[str],
     tasks: list[int],
     X_emb_precomputed: np.ndarray | None = None,
+    apply_calibration: bool = True,
 ) -> np.ndarray:
-    if model.get("model_version") == "baseline_tfidf_ridge_v1":
+    """Predict batch overall bands for v1 or v2 artifacts."""
+    ver = str(model.get("model_version", ""))
+    if ver == "baseline_tfidf_ridge_v1":
         return predict_baseline(model, essays, prompts, tasks)
 
     texts = [f"[TASK {t}] {e}" for t, e in zip(tasks, essays)]
     X_word = model["word_vec"].transform(texts)
     X_char = model["char_vec"].transform(texts)
     X_18 = np.vstack([extract_text_features(e, p, t) for e, p, t in zip(essays, prompts, tasks)])
-    spell = compute_spelling_rates_batch(essays, prompts).reshape(-1, 1)
-    X_num = csr_matrix(model["scaler"].transform(np.hstack([X_18, spell])))
-    pred_tfidf = model["reg_tfidf"].predict(hstack([X_word, X_char, X_num]).tocsr())
+    spell = compute_spelling_rates_batch(essays, prompts)
+
+    if ver.startswith("v2_"):
+        grammar = np.array([compute_grammar_heuristic_rate(e) for e in essays], dtype=np.float64)
+        X_num = csr_matrix(model["scaler"].transform(np.hstack([X_18, spell.reshape(-1, 1), grammar.reshape(-1, 1)])))
+        pred_tfidf = np.clip(model["reg_tfidf"].predict(hstack([X_word, X_char, X_num]).tocsr()), 0.0, 9.0)
+        if model.get("branch_config") == "lgbm" and model.get("lgbm_model") is not None:
+            X_inter = np.column_stack([extract_interaction_features(X_18, spell), grammar])
+            pred_feat = np.clip(model["lgbm_model"].predict(X_inter), 0.0, 9.0)
+            pred_tfidf = 0.7 * pred_tfidf + 0.3 * pred_feat
+        w = float(model.get("blend_weight", 0.6))
+    else:
+        X_num = csr_matrix(model["scaler"].transform(np.hstack([X_18, spell.reshape(-1, 1)])))
+        pred_tfidf = np.clip(model["reg_tfidf"].predict(hstack([X_word, X_char, X_num]).tocsr()), 0.0, 9.0)
+        w = 0.5
 
     X_emb = (
         X_emb_precomputed
         if X_emb_precomputed is not None
         else encode_essays_chunked(essays, tasks, model.get("mpnet_model_name"))
     )
-    pred_mpnet = model["reg_mpnet"].predict(X_emb)
-    preds = 0.5 * pred_tfidf + 0.5 * pred_mpnet
-    return np.clip(preds, 0.0, 9.0)
+    pred_mpnet = np.clip(model["reg_mpnet"].predict(X_emb), 0.0, 9.0)
+    raw_blend = np.clip(w * pred_tfidf + (1.0 - w) * pred_mpnet, 0.0, 9.0)
+
+    if apply_calibration and model.get("isotonic_calibrator") is not None:
+        return np.clip(model["isotonic_calibrator"].predict(raw_blend), 0.0, 9.0)
+    return raw_blend
 
 
 def load(path: str | os.PathLike = MODEL_PATH) -> dict[str, Any]:
     """Load saved model artifact and warm up local sentence encoder if used."""
     model = joblib.load(path)
-    if model.get("model_version") == "tfidf_spell_mpnet_ridge_blend_v1":
+    if str(model.get("model_version", "")) != "baseline_tfidf_ridge_v1":
         _get_sentence_transformer(model.get("mpnet_model_name"))
     return model
 
 
 def score(model: dict[str, Any], essay: str, prompt: str, task: int) -> float:
     """Score a single essay and return predicted overall band clamped to [0, 9] in 0.5 steps."""
-    preds = predict_frozen_batch(model, [essay], [prompt], [int(task)])
+    preds = predict_frozen_batch(model, [essay], [prompt], [int(task)], apply_calibration=True)
     return float(round_to_half_band(preds[0]))
 
 
@@ -517,20 +690,33 @@ def main() -> None:
     if X_emb_cache is not None and len(X_emb_cache) != len(train_df):
         X_emb_cache = None
 
-    spell_cache = np.load(TRAIN_SPELL_CACHE) if TRAIN_SPELL_CACHE.exists() else None
+    spell_cache = np.load(TRAIN_SPELL_V2_CACHE) if TRAIN_SPELL_V2_CACHE.exists() else None
     if spell_cache is not None and len(spell_cache) != len(train_df):
         spell_cache = None
 
-    if "--cv" in sys.argv:
-        base_m, _ = cross_validate_baseline(train_df, alpha=10.0)
-        print(
-            f"Baseline 5-fold CV: MAE={base_m['mae']:.4f}, "
-            f"Within-0.5={base_m['within_0_5_pct']:.1f}%, QWK={base_m['qwk']:.4f}"
-        )
+    grammar_cache = np.load(TRAIN_GRAMMAR_CACHE) if TRAIN_GRAMMAR_CACHE.exists() else None
+    if grammar_cache is not None and len(grammar_cache) != len(train_df):
+        grammar_cache = None
 
-    artifact = fit_frozen_model(train_df, X_emb_precomputed=X_emb_cache, spell_precomputed=spell_cache)
+    branch_cfg = "ridge"
+    blend_w = 0.6
+    if EXPERIMENTS_SUMMARY_PATH.exists():
+        with open(EXPERIMENTS_SUMMARY_PATH, encoding="utf-8") as f:
+            s = json.load(f)
+            blend_w = float(s.get("blend_weight_w", 0.6))
+            branch_cfg = "lgbm" if s.get("use_lgbm_in_blend", False) else "ridge"
+
+    artifact = fit_v2_model(
+        train_df,
+        branch_config=branch_cfg,
+        blend_weight=blend_w,
+        X_emb_precomputed=X_emb_cache,
+        spell_precomputed=spell_cache,
+        grammar_precomputed=grammar_cache,
+    )
     joblib.dump(artifact, MODEL_PATH)
-    print(f"Saved frozen model ({artifact['model_version']}) to {MODEL_PATH}")
+    print(f"Saved v2 model ({artifact['model_version']}) to {MODEL_PATH}")
+    print("Provenance:", json.dumps(artifact["provenance"], indent=2))
 
 
 if __name__ == "__main__":

@@ -12,4 +12,6 @@ __pycache__/
 ielts_writing_dataset_cleaned_v2 (1).csv
 .pytest_cache/
 local_mpnet_model/
+.db_fernet.key
+*.zip
 

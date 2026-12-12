@@ -1,0 +1,219 @@
+{
+  "model_version": "v2_tfidf_uk_spell_mpnet_ridge_iso",
+  "n_train_cv": 1066,
+  "n_test_heldout": 199,
+  "train_mean_overall": 6.5366,
+  "provenance": {
+    "blend_weight_w": 0.6,
+    "blend_cv_mae_curve": {
+      "0.1": 0.6998,
+      "0.2": 0.687,
+      "0.3": 0.675,
+      "0.4": 0.6648,
+      "0.5": 0.6595,
+      "0.6": 0.6614,
+      "0.7": 0.662,
+      "0.8": 0.6671,
+      "0.9": 0.6779
+    },
+    "branch_config": "ridge",
+    "tail_model_adopted": false,
+    "calibration": {
+      "method": "isotonic_oof",
+      "applied": true,
+      "ece_pre_calibration": {
+        "low_le_5": 1.1857,
+        "mid_5.5_7.5": 0.067,
+        "high_ge_8": 1.1388,
+        "weighted_ece": 0.3414
+      },
+      "ece_post_calibration": {
+        "low_le_5": 1.0931,
+        "mid_5.5_7.5": 0.029,
+        "high_ge_8": 0.9339,
+        "weighted_ece": 0.2731
+      }
+    },
+    "cv_mean_std": {
+      "experiment": "tuned_blend_plus_isotonic",
+      "mae_mean": 0.6451,
+      "mae_std": 0.0072,
+      "within_0_5_mean": 63.76,
+      "within_0_5_std": 0.84,
+      "qwk_mean": 0.5373,
+      "qwk_std": 0.0076,
+      "low_mae_mean": 1.1231,
+      "mid_mae_mean": 0.5215,
+      "high_mae_mean": 0.9352,
+      "notes": "Nested-CV tuned blend + out-of-fold IsotonicRegression"
+    },
+    "test_metrics": {
+      "mae": 0.6457,
+      "mae_continuous": 0.6629,
+      "within_0_5_pct": 64.3216,
+      "qwk": 0.5566
+    },
+    "timestamp": "2026-12-12T10:20:43.620007+00:00"
+  },
+  "test_metrics": {
+    "mae": 0.6457,
+    "mae_continuous": 0.6629,
+    "within_0_5_pct": 64.3216,
+    "qwk": 0.5566
+  },
+  "test_metrics_uncalibrated": {
+    "mae": 0.6784,
+    "mae_continuous": 0.6914,
+    "within_0_5_pct": 63.3166,
+    "qwk": 0.4693
+  },
+  "mean_only_baseline_test": {
+    "mae": 0.8719,
+    "mae_continuous": 0.8761,
+    "within_0_5_pct": 49.2462,
+    "qwk": 0.0
+  },
+  "test_error_by_band_group": {
+    "low_le_5": {
+      "count": 16,
+      "mae": 1.2188,
+      "within_0_5_pct": 25.0,
+      "qwk": 0.0793
+    },
+    "mid_5.5_7.5": {
+      "count": 148,
+      "mae": 0.5101,
+      "within_0_5_pct": 73.65,
+      "qwk": 0.3883
+    },
+    "high_ge_8": {
+      "count": 35,
+      "mae": 0.9571,
+      "within_0_5_pct": 42.86,
+      "qwk": -0.0109
+    }
+  },
+  "test_error_by_task": {
+    "task_1": {
+      "count": 91,
+      "mae": 0.6593,
+      "within_0_5_pct": 65.93,
+      "qwk": 0.3057
+    },
+    "task_2": {
+      "count": 108,
+      "mae": 0.6343,
+      "within_0_5_pct": 62.96,
+      "qwk": 0.6268
+    }
+  },
+  "beats_v1_test": true,
+  "v1_test_reference": {
+    "mae": 0.696,
+    "mae_continuous": 0.702,
+    "within_0_5_pct": 61.3065,
+    "qwk": 0.4325
+  },
+  "top_engineered_features": [
+    {
+      "feature": "root_ttr",
+      "coef": 0.3068937047079447,
+      "group": "Engineered"
+    },
+    {
+      "feature": "spelling_error_rate_v2",
+      "coef": -0.3011873159678947,
+      "group": "Engineered"
+    },
+    {
+      "feature": "sentence_count",
+      "coef": -0.14140493733144277,
+      "group": "Engineered"
+    },
+    {
+      "feature": "avg_word_len",
+      "coef": 0.1303918018934861,
+      "group": "Engineered"
+    },
+    {
+      "feature": "task_type",
+      "coef": -0.12338565168732868,
+      "group": "Engineered"
+    },
+    {
+      "feature": "under_min_words",
+      "coef": -0.1210936863440774,
+      "group": "Engineered"
+    },
+    {
+      "feature": "ttr",
+      "coef": -0.11540554474114606,
+      "group": "Engineered"
+    },
+    {
+      "feature": "char_count",
+      "coef": 0.09367992742407452,
+      "group": "Engineered"
+    },
+    {
+      "feature": "long_word_ratio",
+      "coef": 0.09118207639743502,
+      "group": "Engineered"
+    },
+    {
+      "feature": "capital_start_ratio",
+      "coef": 0.0821175411394247,
+      "group": "Engineered"
+    },
+    {
+      "feature": "comma_per_sentence",
+      "coef": -0.06640271759069377,
+      "group": "Engineered"
+    },
+    {
+      "feature": "word_count",
+      "coef": 0.06423238060740194,
+      "group": "Engineered"
+    },
+    {
+      "feature": "prompt_overlap_jaccard",
+      "coef": -0.054405359712100226,
+      "group": "Engineered"
+    },
+    {
+      "feature": "discourse_marker_ratio",
+      "coef": -0.05044940205218516,
+      "group": "Engineered"
+    },
+    {
+      "feature": "avg_sentence_len",
+      "coef": 0.036454147668932,
+      "group": "Engineered"
+    },
+    {
+      "feature": "number_count",
+      "coef": 0.03343768516318852,
+      "group": "Engineered"
+    },
+    {
+      "feature": "grammar_heuristic_rate",
+      "coef": 0.02510402457033975,
+      "group": "Engineered"
+    },
+    {
+      "feature": "std_sentence_len",
+      "coef": -0.011334127319391499,
+      "group": "Engineered"
+    },
+    {
+      "feature": "punct_density",
+      "coef": 0.0081104234952655,
+      "group": "Engineered"
+    },
+    {
+      "feature": "paragraph_count",
+      "coef": 0.0,
+      "group": "Engineered"
+    }
+  ]
+}

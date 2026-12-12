@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import threading
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -14,12 +17,116 @@ from dotenv import load_dotenv
 
 from model import DISCOURSE_MARKERS, STOPWORDS_MIN, WORD_RE, extract_text_features
 
+logger = logging.getLogger("ielts.feedback")
+
 CRITERION_KEYS = [
     "task_criterion",
     "coherence_and_cohesion",
     "lexical_resource",
     "grammatical_range_and_accuracy",
 ]
+
+
+class OllamaCircuitBreaker:
+    """Circuit breaker with 3-failure threshold, 60s base cooldown, and exponential backoff."""
+
+    def __init__(
+        self,
+        failure_threshold: int = 3,
+        base_cooldown_sec: float = 60.0,
+        max_cooldown_sec: float = 300.0,
+    ) -> None:
+        self.failure_threshold = failure_threshold
+        self.base_cooldown_sec = base_cooldown_sec
+        self.max_cooldown_sec = max_cooldown_sec
+        self._lock = threading.Lock()
+        self.state = "CLOSED"
+        self.consecutive_failures = 0
+        self.trip_count = 0
+        self.open_until = 0.0
+        self.transitions: list[dict[str, Any]] = []
+
+    def _transition(self, new_state: str, reason: str, now: float) -> None:
+        if new_state != self.state:
+            old = self.state
+            self.state = new_state
+            entry = {"from": old, "to": new_state, "reason": reason, "time": now}
+            self.transitions.append(entry)
+            logger.warning("OllamaCircuitBreaker transition %s -> %s (%s)", old, new_state, reason)
+
+    def allow_request(self, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if self.state == "CLOSED":
+                return True
+            if self.state == "OPEN":
+                if now >= self.open_until:
+                    self._transition("HALF_OPEN", "cooldown_elapsed", now)
+                    return True
+                return False
+            # HALF_OPEN allows probe request
+            return True
+
+    def record_success(self, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self.consecutive_failures = 0
+            self.trip_count = 0
+            self.open_until = 0.0
+            self._transition("CLOSED", "probe_succeeded", now)
+
+    def record_failure(self, reason: str = "error", now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self.consecutive_failures += 1
+            if self.state == "HALF_OPEN" or self.consecutive_failures >= self.failure_threshold:
+                self.trip_count += 1
+                cooldown = min(
+                    self.max_cooldown_sec,
+                    self.base_cooldown_sec * (2 ** (self.trip_count - 1)),
+                )
+                self.open_until = now + cooldown
+                self._transition(
+                    "OPEN",
+                    f"failures={self.consecutive_failures}, cooldown={cooldown:.0f}s ({reason})",
+                    now,
+                )
+
+    def reset(self) -> None:
+        with self._lock:
+            self.state = "CLOSED"
+            self.consecutive_failures = 0
+            self.trip_count = 0
+            self.open_until = 0.0
+            self.transitions.clear()
+
+    def status(self, now: float | None = None) -> dict[str, Any]:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            remaining = max(0.0, self.open_until - now) if self.state == "OPEN" else 0.0
+            return {
+                "state": self.state,
+                "consecutive_failures": self.consecutive_failures,
+                "trip_count": self.trip_count,
+                "cooldown_remaining_sec": round(remaining, 2),
+                "transitions": list(self.transitions[-10:]),
+            }
+
+
+CIRCUIT_BREAKER = OllamaCircuitBreaker(failure_threshold=3, base_cooldown_sec=60.0)
+
+
+def is_ollama_available(base_url: str | None = None, timeout: float = 0.8) -> bool:
+    """Quickly check if local Ollama daemon is listening."""
+    if not CIRCUIT_BREAKER.allow_request():
+        return False
+    url = (base_url or os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")).rstrip("/") + "/api/tags"
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            r = client.get(url)
+            return r.status_code == 200
+    except Exception:
+        return False
 
 _SPELL_CHECKER = None
 
@@ -383,6 +490,12 @@ def generate_feedback(
     except ValueError:
         timeout = 120.0
 
+    if not CIRCUIT_BREAKER.allow_request():
+        return build_template_feedback(
+            essay, prompt, task, overall_band, checks,
+            reason="Ollama circuit breaker OPEN; routing directly to template fallback.",
+        )
+
     system_prompt, user_prompt = _build_ollama_messages(essay, prompt, task, overall_band)
     parsed: dict[str, Any] | None = None
     last_err = ""
@@ -399,12 +512,17 @@ def generate_feedback(
             )
             parsed = _extract_json_object(raw)
             if isinstance(parsed, dict) and isinstance(parsed.get("criteria"), dict):
+                CIRCUIT_BREAKER.record_success()
                 break
             last_err = "Malformed JSON structure from Ollama."
             parsed = None
+            CIRCUIT_BREAKER.record_failure(last_err)
         except Exception as exc:
             last_err = f"Attempt {attempt + 1} failed: {type(exc).__name__}: {exc}"
             parsed = None
+            CIRCUIT_BREAKER.record_failure(type(exc).__name__)
+            if not CIRCUIT_BREAKER.allow_request():
+                break
 
     if parsed is None:
         return build_template_feedback(
