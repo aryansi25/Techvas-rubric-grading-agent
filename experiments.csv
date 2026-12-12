@@ -1,0 +1,15 @@
+name,mae,within_0_5,qwk,mae_continuous,mae_low_le_5,mae_mid_5.5_7.5,mae_high_ge_8,kept,notes
+exp_00_baseline_tfidf_ridge,0.727,59.57,0.3886,0.7353,1.3333,0.547,1.2134,True,TF-IDF word+char + 18 features + Ridge(10)
+exp_01_mean_stretch,0.7303,59.47,0.3945,0.7337,1.3288,0.5551,1.1975,False,"Stretch away from fold train mean; factors=[1.0, 1.0, 1.15, 1.05, 1.15]"
+exp_02_spelling_rate,0.6979,61.63,0.4502,0.7024,1.2613,0.5326,1.1401,True,Added pyspellchecker error rate to baseline
+exp_03a_mpnet_ridge,0.7228,57.69,0.4398,0.7292,1.2207,0.5614,1.1911,False,Chunked all-mpnet-base-v2 + RidgeCV
+exp_03b_mpnet_ridge_plus_feats,0.6684,61.91,0.5229,0.6727,1.1306,0.5357,1.0159,False,Chunked mpnet + text features + prompt cosine sim + RidgeCV
+exp_03c_mpnet_svr,0.7355,57.22,0.4051,0.7446,1.3108,0.5608,1.2166,False,Chunked all-mpnet-base-v2 + RBF SVR
+exp_03d_mpnet_svr_plus_feats,0.7017,59.29,0.4538,0.7096,1.2523,0.5445,1.1115,False,Chunked mpnet + text features + prompt cosine sim + RBF SVR
+exp_03e_blend_base_mpnet_ridge,0.6604,63.41,0.4768,0.6764,1.2207,0.485,1.1561,True,50/50 baseline + mpnet Ridge [ACCEPTED]
+exp_03f_blend_base_mpnet_ridge_feats,0.6623,63.98,0.508,0.6756,1.1667,0.5088,1.086,False,50/50 baseline + mpnet_feats Ridge
+exp_03g_blend_base_mpnet_svr,0.6759,61.91,0.4525,0.6892,1.2568,0.4956,1.1815,False,50/50 baseline + mpnet SVR
+exp_03h_blend_base_mpnet_svr_feats,0.6735,62.2,0.4628,0.6799,1.2432,0.5013,1.1465,False,50/50 baseline + mpnet_feats SVR
+exp_03i_blend_3way_base_mpnet_ridge_svr,0.6642,63.23,0.4953,0.6722,1.1757,0.505,1.1115,False,3-way blend: baseline + mpnet_feats Ridge + mpnet_feats SVR
+exp_03_post_stretch,0.6468,64.26,0.5258,0.6685,1.1712,0.4956,1.0446,False,"Stretch applied to Exp 3 winner; factors=[1.2, 1.2, 1.15, 1.25, 1.2]"
+exp_04_rare_band_weights,0.6609,63.23,0.5204,0.6736,1.1802,0.5194,1.0127,False,2.5x sample weight on bands <=5.0 and >=8.0

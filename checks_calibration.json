@@ -1,0 +1,15 @@
+{
+  "n_train_matched": 1066,
+  "n_wrong_prompt_pairs": 20,
+  "wrong_prompt_mean": 0.002513488674967693,
+  "wrong_prompt_p90": 0.006980153909989661,
+  "wrong_prompt_p95": 0.008789920936212246,
+  "wrong_prompt_max": 0.014059961982961245,
+  "matched_mean": 0.21202951379394716,
+  "matched_median": 0.19930166710730496,
+  "matched_p05": 0.07485891707474297,
+  "matched_p10": 0.09687440746813297,
+  "chosen_threshold": 0.03,
+  "wrong_pairs_flagged_pct": 100.0,
+  "matched_pairs_flagged_pct": 0.46904315196998125
+}

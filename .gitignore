@@ -1,0 +1,15 @@
+venv/
+__pycache__/
+*.pyc
+.env
+*.db
+*.sqlite
+*.sqlite3
+*.joblib
+*.pkl
+*.npy
+*.npz
+ielts_writing_dataset_cleaned_v2 (1).csv
+.pytest_cache/
+local_mpnet_model/
+

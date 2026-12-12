@@ -1,0 +1,25 @@
+{
+  "best_model_name": "exp_03e_blend_base_mpnet_ridge",
+  "model_family": "exp_03e_blend_base_mpnet_ridge",
+  "best_cv_metrics": {
+    "mae": 0.6604127579737336,
+    "mae_continuous": 0.6763869368758276,
+    "within_0_5_pct": 63.41463414634146,
+    "qwk": 0.47684597504080173
+  },
+  "best_band_group_mae": {
+    "low_le_5": 1.2207207207207207,
+    "mid_5.5_7.5": 0.4849624060150376,
+    "high_ge_8": 1.1560509554140128
+  },
+  "baseline_band_group_mae": {
+    "low_le_5": 1.3333333333333333,
+    "mid_5.5_7.5": 0.5469924812030075,
+    "high_ge_8": 1.213375796178344
+  },
+  "use_spell_feature": true,
+  "use_stretch": false,
+  "stretch_factor_median": 1.0,
+  "use_rare_weights": false,
+  "elapsed_sec": 460.3
+}
