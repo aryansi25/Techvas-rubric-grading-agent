@@ -1,0 +1,633 @@
+{
+  "n_essays": 20,
+  "ollama_responses": 20,
+  "valid_half_band_pct": 100.0,
+  "verbatim_quote_pct": 100.0,
+  "raw_llm_contradictions_caught": 3,
+  "raw_llm_contradiction_rate_pct": 3.75,
+  "post_filter_contradictions": 0,
+  "concrete_next_steps_pct": 100.0,
+  "elapsed_sec": 299.9,
+  "samples": [
+    {
+      "Essay_ID": "IELTS_0003",
+      "task": 1,
+      "true_overall": 5.0,
+      "pred_band": 5.5,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 6.0,
+          "fix": "Improve lexical diversity and correct spelling errors. For example, change 'shrinked' to 'shrunk' and 'peopel' to 'people'."
+        },
+        "coherence_and_cohesion": {
+          "band": 5.5,
+          "fix": "Improve sentence coherence by ensuring logical flow and using appropriate discourse markers. For example, use 'however' or 'on the other hand' to connect contrasting ideas."
+        },
+        "lexical_resource": {
+          "band": 5.0,
+          "fix": "Improve the variety of vocabulary and spelling accuracy in sentence S2. For example, use 'born in Australia' instead of 'born in australia' and 'rural areas' instead of 'rual areas'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 5.5,
+          "fix": "Correct the spelling of 'significianly' to 'significantly' and 'simutanuously' to 'simultaneously'."
+        }
+      },
+      "next_steps": [
+        "Reduce the number of long sentences (S4) and ensure each sentence contributes clearly to the overall argument.",
+        "Increase the word count to 165 by adding at least 15 words, ensuring the content is relevant to the topic of people born outside Australia and their living conditions.",
+        "Correct the spelling errors by focusing on the flagged words: 'austrilia', 'peopel', 'rual', 'shrinked', 'significianly', 'significiant', 'simutanuously'."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0034",
+      "task": 2,
+      "true_overall": 5.0,
+      "pred_band": 6.0,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 1,
+      "criteria": {
+        "task_criterion": {
+          "band": 7.0,
+          "fix": "Correct the spelling errors in 'evolvment' and 'acuire'. Also, replace 'sociallizing' with 'socializing' and 'pour' with 'place' to improve spelling and vocabulary."
+        },
+        "coherence_and_cohesion": {
+          "band": 6.0,
+          "fix": "Keep one central idea per paragraph and vary transitions rather than repeating formulaic openers."
+        },
+        "lexical_resource": {
+          "band": 5.5,
+          "fix": "Improve the vocabulary by replacing overused words like 'skills', 'cooperation', and 'make' with synonyms. Also, correct spelling errors to enhance the overall lexical resource."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 5.5,
+          "fix": "Improve the sentence structure and ensure proper verb tenses. For example, change 'pour their focus' to 'focus on' and 'devolops' to 'develops'."
+        }
+      },
+      "next_steps": [
+        "Improve sentence variety by varying the sentence lengths and structures. For example, S4 and S6 have similar structures and could be rephrased to add variety.",
+        "Reduce the average sentence length, particularly for sentences S5, S6, and S7, which are over 32 words. Consider breaking them into shorter, more concise sentences to enhance readability and coherence.",
+        "Reduce the length of long sentences, particularly S6 and S7, to improve readability and clarity."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0055",
+      "task": 1,
+      "true_overall": 5.0,
+      "pred_band": 6.0,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 7.0,
+          "fix": "Improve sentence structure and clarity in S2. For example, change 'cooking not only recorded the largest ratio of the involvement in both genders, but also costed their time the most.' to 'Cooking involved the highest percentage of both genders, and it consumed the most time.'"
+        },
+        "coherence_and_cohesion": {
+          "band": 6.0,
+          "fix": "Improve the flow between sentences by using appropriate transition words or phrases. For example, in sentence S3, you could use 'In particular' or 'Especially' to introduce the specific details about cooking."
+        },
+        "lexical_resource": {
+          "band": 5.5,
+          "fix": "Improve the variety of vocabulary and avoid repetitive words like 'amount' and 'hour'. For example, use 'duration' instead of 'hour' and 'quantity' instead of 'amount'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 5.5,
+          "fix": "Improve the sentence structure and use of conjunctions in S4 to enhance grammatical range and accuracy."
+        }
+      },
+      "next_steps": [
+        "Reduce the repetition of words like 'time' and 'hour' by using synonyms or rephrasing. For instance, in S3, change 'the most significant amount of time they spent on, at an hour and nearly an hour and a half for males and females respectively' to 'the most significant amount of time, approximately one hour for men and one and a half hours for women'.",
+        "Reduce the length of long sentences, such as S3 and S4, to enhance readability and coherence. Consider breaking them into shorter sentences or using more concise language.",
+        "Reduce the repetition of content words such as 'time' and 'hour' by using synonyms and vary sentence structures."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0057",
+      "task": 1,
+      "true_overall": 5.0,
+      "pred_band": 5.5,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 6.0,
+          "fix": "The essay meets the word count and has good lexical diversity and sentence-length variety. However, it contains spelling errors and repeated words. The sentence at S6 should be corrected to 'Average time spent on cooking, for instance, is the same.'"
+        },
+        "coherence_and_cohesion": {
+          "band": 5.5,
+          "fix": "Improve sentence cohesion by ensuring consistent use of tenses and maintaining a clear logical flow. For example, in sentence S2, change 'accounted as proporsionally simmelar' to 'accounted for a similar proportion.'"
+        },
+        "lexical_resource": {
+          "band": 5.5,
+          "fix": "Improve the vocabulary variety and accuracy in Sentence 2. For example, replace 'femails' with 'females', 'higer' with 'higher', and 'proporsionally' with 'proportionally'. Also, use more precise vocabulary such as 'percentage' instead of 'figuers'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 5.0,
+          "fix": "Improve the accuracy of the verb tense and agreement in sentence [2]. For example, change 'are higer' to 'are higher' and 'accounted as proporsionally simmelar' to 'accounted proportionally similar'."
+        }
+      },
+      "next_steps": [
+        "Reduce the length of long sentences, such as S2, to improve readability and coherence. Consider breaking it into two shorter sentences.",
+        "Reduce the number of short sentences (less than 7 words) to improve sentence length and complexity.",
+        "Revise sentences S1 and S2 to correct the spelling errors 'avarage' and 'deffinately' and ensure proper capitalization."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0001",
+      "task": 1,
+      "true_overall": 5.5,
+      "pred_band": 6.0,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 7.0,
+          "fix": "The essay meets the word count requirement and covers the main points of the chart. However, it could benefit from more specific data and a clearer structure. The first sentence is vague and could be improved to match the prompt more closely."
+        },
+        "coherence_and_cohesion": {
+          "band": 6.0,
+          "fix": "Improve the flow between sentences by using appropriate transition words or phrases. For example, use 'while' or 'whereas' to connect the contrasting information in S3 and S5."
+        },
+        "lexical_resource": {
+          "band": 5.5,
+          "fix": "Improve lexical diversity by using a wider range of vocabulary and synonyms. For example, change 'habitat' to 'residence' in S2."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 5.5,
+          "fix": "Improve the accuracy of the numbers in the second sentence. For example, change 'roughly 50 percent' to 'approximately 50 percent'."
+        }
+      },
+      "next_steps": [
+        "Increase the specificity of the data provided, such as exact percentages, and ensure the essay starts with a clear overview of the chart's content.",
+        "Reduce the length of S5 to under 32 words to enhance coherence and cohesion.",
+        "Reduce the length of the second sentence to under 25 words to improve sentence variety."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0005",
+      "task": 1,
+      "true_overall": 7.0,
+      "pred_band": 6.5,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 6.5,
+          "fix": "Improve sentence clarity and spelling in sentence S7. For example, change 'subtantially' to 'substantially' and 'visitis' to 'visits'."
+        },
+        "coherence_and_cohesion": {
+          "band": 6.5,
+          "fix": "Improve the coherence by ensuring that the sentence transitions are clear and logical. For example, the transition from S3 to S4 could be improved by directly linking the observation in S3 to the specific example in S4."
+        },
+        "lexical_resource": {
+          "band": 6.5,
+          "fix": "Replace the informal 'Although' with a more formal transition like 'Notably' or 'Interestingly'. Also, correct the spelling of 'Europeans' and 'visits' in the sentence to improve accuracy and clarity."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 6.5,
+          "fix": "Replace 'demostrated' with 'demonstrated' and correct the spelling of 'substantially' to 'substantially'."
+        }
+      },
+      "next_steps": [
+        "Reduce repetition by limiting the use of 'visits' and '1987' to avoid redundancy. Focus on maintaining a clear and concise sentence structure.",
+        "Reduce the number of long sentences (S7 and S8 are over 32 words) to enhance readability and flow.",
+        "Revise the spelling of 'demostrated' to 'demonstrated', 'subtantially' to 'substantially', and 'visitis' to 'visits'"
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0007",
+      "task": 1,
+      "true_overall": 6.5,
+      "pred_band": 5.5,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 6.0,
+          "fix": "Improve sentence clarity and remove repeated words. For example, change 'seconed' to 'second' and 'speedly' to 'swiftly'. Also, ensure the sentence structure is clear, such as in S3 where the order of information is confusing."
+        },
+        "coherence_and_cohesion": {
+          "band": 5.5,
+          "fix": "The essay could benefit from removing the unnecessary sentence S6, as it does not contribute to the overall coherence and cohesion. Instead, focus on maintaining a clear and logical flow of information."
+        },
+        "lexical_resource": {
+          "band": 5.5,
+          "fix": "Improve the use of vocabulary by replacing repeated content words and correcting spelling errors. For example, change 'seconed' to 'second' and 'dramaticlly' to 'dramatically'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 5.0,
+          "fix": "Improve sentence structure and accuracy in S3. For example, change 'It's clear from the graph, that generally the coast area have the highest number of visitors all over the years' to 'It is clear from the graph that the coast area generally had the highest number of visitors throughout the years.'"
+        }
+      },
+      "next_steps": [
+        "Increase lexical diversity by using a wider range of vocabulary. For instance, replace 'visitors' with synonyms like 'tourists' or 'travelers' in different sentences.",
+        "Improve the flow by ensuring that each sentence logically leads to the next, particularly focusing on the transition between S4 and S5.",
+        "Reduce the repetition of content words such as 'visitors', 'place', and 'lakes' to enhance lexical diversity."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0011",
+      "task": 1,
+      "true_overall": 5.5,
+      "pred_band": 6.5,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 6.5,
+          "fix": "Improve sentence clarity and remove repeated words. For example, change 'The mountains had a slightly contuinuous increasing pattern' to 'The mountains showed a gradual increase in visitors.' Also, correct the spelling of 'contuinuous' to 'continuous'."
+        },
+        "coherence_and_cohesion": {
+          "band": 6.5,
+          "fix": "Improve the flow between sentences by using more discourse markers and ensuring smoother transitions. For example, use 'while' to connect the information about the lakes and mountains in sentence 10."
+        },
+        "lexical_resource": {
+          "band": 6.5,
+          "fix": "Improve the variety of vocabulary and avoid repetitive words like 'thousand' and 'number'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 6.5,
+          "fix": "Improve sentence structure and accuracy in S7. For example, 'The lakes were observed to be in the lowest number of tourists who visited the location, at a number of 10 thousand in 1987, and this was followed by people who went to the mountains with 20 thousand visitors on the same year.' should be revised to 'The lakes had the lowest number of visitors, with 10 thousand in 1987, followed by the mountains with 20 thousand.'"
+        }
+      },
+      "next_steps": [
+        "Reduce the repetition of words like 'visitors', 'thousand', and 'number'. Also, ensure that the sentence length is consistent and not too long or too short.",
+        "Reduce the repetition of content words such as 'thousand' and 'number' and use synonyms where appropriate. Also, correct the spelling of 'contuinuous' and 'follwing'.",
+        "Reduce the length of long sentences, particularly S7, to improve readability and grammatical accuracy."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0013",
+      "task": 1,
+      "true_overall": 6.5,
+      "pred_band": 6.0,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 6.5,
+          "fix": "Improve sentence structure and add more specific details about the trends in the graph, such as the exact numbers and the overall pattern of change for each area."
+        },
+        "coherence_and_cohesion": {
+          "band": 5.5,
+          "fix": "Improve the coherence by ensuring the sentences flow logically and are connected with appropriate discourse markers. For example, use 'However' or 'In contrast' to connect S1 and S2."
+        },
+        "lexical_resource": {
+          "band": 6.5,
+          "fix": "Improve the vocabulary variety in S4 by using synonyms or more specific terms."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 5.5,
+          "fix": "Improve the sentence structure and add more varied sentence patterns to enhance grammatical range."
+        }
+      },
+      "next_steps": [
+        "Reduce the length of long sentences. S1, S2, S3, and S4 are all over 32 words, which can make the text difficult to follow. Try to break them into shorter sentences.",
+        "Increase the word count to 165 by adding more descriptive details about the visitors to the coast, ensuring the essay meets the minimum word requirement (S1).",
+        "Replace the repeated words 'visitors' and 'thousand' with synonyms such as 'tourists', 'people', 'numbers', and 'amounts' to improve lexical diversity (S2, S3)."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0002",
+      "task": 2,
+      "true_overall": 6.5,
+      "pred_band": 6.5,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 7.0,
+          "fix": "The essay could benefit from addressing the prompt terms 'financial aid' and 'poorer countries' more directly. For example, you could discuss the extent to which financial aid can be effective when properly managed, and how it can complement other forms of aid."
+        },
+        "coherence_and_cohesion": {
+          "band": 6.5,
+          "fix": "The essay could benefit from better integration of the discourse marker 'however' in sentence 8. Consider rephrasing to 'However, while I agree that infrastructure aid is crucial, I do disagree that financial aid is ineffective if used properly.' This would improve the flow and coherence."
+        },
+        "lexical_resource": {
+          "band": 6.5,
+          "fix": "Improve the variety of vocabulary and avoid repetitive words like 'poor' and 'type'. Use synonyms and more specific terms to enhance the lexical resource."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 6.0,
+          "fix": "Improve the grammatical structure of S4 by using a relative clause or a gerund to connect the ideas more smoothly, e.g., 'I agree that there are several ways of aiding poor countries other than financial aid, such as providing countries in need with engineers, workers, and soldiers who build infrastructure.'"
+        }
+      },
+      "next_steps": [
+        "Improve the sentence length variety by reducing the standard deviation of sentence lengths from 9.1 words to below 8 words. This can be achieved by breaking longer sentences into smaller ones or combining shorter sentences.",
+        "Reduce the repetition of content words by using synonyms and more precise vocabulary. For example, in S4, instead of 'poor countries', consider using 'underdeveloped nations' or 'less fortunate countries'.",
+        "Reduce the length of S10 to under 32 words by removing unnecessary words or splitting the sentence into two, e.g., 'Some countries will have responsible leaders. Others will not. Implementing a strategy to distinguish responsible leaders would tailor the type of aid rich countries could use.'"
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0004",
+      "task": 2,
+      "true_overall": 5.5,
+      "pred_band": 6.0,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 6.5,
+          "fix": "Replace the repeated word 'money' with a synonym like 'funds' or 'financial assistance' to improve lexical diversity."
+        },
+        "coherence_and_cohesion": {
+          "band": 6.0,
+          "fix": "Sentence S7 is overly long and complex, which can confuse the reader. It should be broken down into shorter, more coherent sentences."
+        },
+        "lexical_resource": {
+          "band": 6.0,
+          "fix": "Improve the vocabulary variety in sentence [2] by using synonyms such as 'a pressing issue' or 'a significant concern'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 5.5,
+          "fix": "Improve the sentence structure and vary the sentence lengths to avoid repetition and to make the text more engaging."
+        }
+      },
+      "next_steps": [
+        "Reduce the number of spelling errors, such as 'benifit', 'builing', 'circurmestance', and 'contruction', to enhance overall coherence.",
+        "Improve sentence structure and length to enhance coherence and cohesion. Focus on breaking down long sentences like S7 into simpler, more readable ones.",
+        "Increase the use of complex words and phrases to enhance lexical resource, particularly in sentences with repeated content words like [2], [3], and [16]."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0006",
+      "task": 2,
+      "true_overall": 6.5,
+      "pred_band": 6.5,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 7.0,
+          "fix": "The essay meets the word count and demonstrates good lexical diversity and sentence-length variety. However, there are spelling errors in 'circunstances' and 'maradona'. The essay could benefit from a more balanced discussion of the prompt terms, particularly 'building' and 'development'."
+        },
+        "coherence_and_cohesion": {
+          "band": 6.5,
+          "fix": "The essay could benefit from a more cohesive structure. The sentence 'This is because, only athletes trained to reach the highest performance guarantee high scores.' (S4) is a long sentence and could be split into two shorter sentences for better readability. Additionally, the essay could use more transition words to link ideas more smoothly."
+        },
+        "lexical_resource": {
+          "band": 6.5,
+          "fix": "Improve the vocabulary variety and avoid repetitive words like 'participation' and 'sportmen'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 6.0,
+          "fix": "Improve the sentence structure and vary the sentence lengths to enhance grammatical range."
+        }
+      },
+      "next_steps": [
+        "Improve the discussion of 'building' and 'development' by providing specific examples or elaborating on how these factors contribute to the overall argument.",
+        "Reduce the sentence length by 2 to meet the minimum word count of 250 words (S10 is 31 words long).",
+        "Replace the repeated words 'facilities', 'only', and 'athletes' with synonyms to improve sentence variety (S3, S5, S7, S11)."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0008",
+      "task": 2,
+      "true_overall": 5.5,
+      "pred_band": 5.5,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 6.0,
+          "fix": "The essay meets the word count requirement and demonstrates good lexical diversity and sentence-length variety. However, it lacks discourse markers and could benefit from a more structured argument. The sentence at S4 effectively transitions between viewpoints, but the conclusion at S8 is weak and contains a spelling error. S8 should be revised to improve clarity and coherence, and the conclusion should be more robust."
+        },
+        "coherence_and_cohesion": {
+          "band": 5.5,
+          "fix": "Improve sentence S8 by removing the spelling error and rephrasing it to maintain coherence. For example, 'In conclusion, according to medical facts, daily exercise and making it an essential part of your life can decrease heart attacks and improve the quality of life. Specifying sports facilities only to athletes is an undesirable decision.'"
+        },
+        "lexical_resource": {
+          "band": 5.5,
+          "fix": "Improve the spelling of 'athelets' to 'athletes' and 'awarness' to 'awareness'. Also, consider using more varied vocabulary in sentence [2] to enhance lexical resource."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 5.0,
+          "fix": "Improve sentence structure and vary sentence lengths. For example, S1 can be revised to: 'Sports is an essential part of our lives, with some considering it a lifestyle and others a job or source of income. It plays a significant role in our daily existence.'"
+        }
+      },
+      "next_steps": [
+        "Revise the conclusion at S8 to ensure it clearly restates the main points and provides a strong final statement. Additionally, add discourse markers to enhance the flow and structure of the essay.",
+        "Reduce the length of long sentences (S1, S5, S6) to under 32 words to enhance readability and flow.",
+        "Increase the variety of vocabulary and avoid repeated content words like 'athletes' and 'awareness'."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0012",
+      "task": 2,
+      "true_overall": 5.5,
+      "pred_band": 6.5,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 1,
+      "criteria": {
+        "task_criterion": {
+          "band": 7.0,
+          "fix": "The essay meets the word minimum and demonstrates good lexical diversity and sentence-length variety. However, it lacks a clear discussion of both views and a balanced opinion. The conclusion should explicitly address both perspectives and provide a balanced opinion."
+        },
+        "coherence_and_cohesion": {
+          "band": 6.5,
+          "fix": "Keep one central idea per paragraph and vary transitions rather than repeating formulaic openers."
+        },
+        "lexical_resource": {
+          "band": 6.5,
+          "fix": "Use a wider range of vocabulary and avoid repetitive words like 'sports' and 'skills'. For example, in S7, replace 'variaties' with 'varieties' and use more precise terms like 'diverse activities'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 6.0,
+          "fix": "Improve sentence structure and vary sentence lengths. For example, sentence [S6] could be split into two shorter sentences to enhance readability and grammatical complexity."
+        }
+      },
+      "next_steps": [
+        "Ensure that the essay discusses both positive and negative aspects of the prompt and provides a balanced opinion in the conclusion.",
+        "Improve the flow by ensuring consistent use of discourse markers and connecting sentences more effectively. For instance, S7 could be revised to: 'Furthermore, building these kind of establishments, not only for the purpose to train top athletes, but also for people to immerse themselves in different varieties of activities can help them socialize more with their peers.'",
+        "Reduce the length of long sentences, such as [S6], to around 20-25 words to improve overall sentence variety and grammatical range."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0009",
+      "task": 1,
+      "true_overall": 8.0,
+      "pred_band": 7.0,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 7.5,
+          "fix": "Improve lexical diversity by using synonyms for 'number' and 'visitors'. For example, replace 'number' with 'figures' or 'amount' and 'visitors' with 'tourists' or 'people'."
+        },
+        "coherence_and_cohesion": {
+          "band": 7.0,
+          "fix": "Improve the coherence by ensuring that the sentences flow logically and are connected with appropriate discourse markers. For example, use 'while' or 'whereas' to contrast the trends between the coast and mountains in sentence 4."
+        },
+        "lexical_resource": {
+          "band": 7.0,
+          "fix": "Use a wider range of vocabulary to avoid repetition, especially in S3 where 'popular' is repeated. Consider using synonyms like 'favored', 'preferred', or 'preferred by tourists'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 6.5,
+          "fix": "Improve the sentence structure and add a variety of sentence types to enhance grammatical range."
+        }
+      },
+      "next_steps": [
+        "Increase the variety of sentence lengths to better match the standard deviation of 10.1 words. Consider adding more complex sentences or breaking down longer sentences into shorter ones.",
+        "Reduce the length of the long sentence (S1) to under 32 words to enhance readability and coherence.",
+        "Increase the number of complex sentences and vary the sentence lengths to achieve a more balanced distribution."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0010",
+      "task": 2,
+      "true_overall": 9.0,
+      "pred_band": 7.5,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 7.5,
+          "fix": "Reduce the repetition of words such as 'athletes' and 'people' to improve lexical diversity. For example, in S9, replace 'people who is not top athletes' with 'people who are not top athletes.'"
+        },
+        "coherence_and_cohesion": {
+          "band": 7.5,
+          "fix": "Sentence S7 could be improved by using a discourse marker to connect it more smoothly to the previous sentence, such as 'However, ' to maintain the flow of ideas."
+        },
+        "lexical_resource": {
+          "band": 7.5,
+          "fix": "Improve the vocabulary variety in sentence S4 by using synonyms or more complex structures."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 7.5,
+          "fix": "Correct the spelling of 'is' in 'is not' to 'isn't'."
+        }
+      },
+      "next_steps": [
+        "Improve the coherence by ensuring that each sentence logically follows the previous one, particularly focusing on the transition between S6 and S7.",
+        "Increase the use of less common words and avoid repetitive content words like 'best' and 'athletes'.",
+        "Improve sentence structure in S9 to avoid repetition and ensure grammatical accuracy."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0017",
+      "task": 1,
+      "true_overall": 8.5,
+      "pred_band": 7.0,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 1,
+      "criteria": {
+        "task_criterion": {
+          "band": 7.5,
+          "fix": "The essay could benefit from a more detailed analysis of the data, particularly focusing on the changes in percentages between the two years. For example, the increase in working from 33% to 42% could be discussed in more detail, and the decrease in going out from 19% to 6% could be elaborated on."
+        },
+        "coherence_and_cohesion": {
+          "band": 7.0,
+          "fix": "Organize the response into clear paragraphs (detected 1 paragraph break(s)) with varied linking expressions."
+        },
+        "lexical_resource": {
+          "band": 7.0,
+          "fix": "Use a wider range of vocabulary in sentence [4] to improve lexical resource. For example, change 'contributing to 33% in 1958 and 42% in 2008' to 'accounting for 33% in 1958 and increasing to 42% in 2008'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 6.5,
+          "fix": "Improve the sentence structure in S4 by using a relative clause or a participle phrase to make it more complex and accurate."
+        }
+      },
+      "next_steps": [
+        "Reduce the length of long sentences, such as S2 and S11, to improve readability and ensure coherence. Consider breaking them into shorter, more focused sentences.",
+        "Revise sentences S1 and S3 to reduce the repetition of '1958' and '2008' by using synonyms or rephrasing.",
+        "Integrate the missing terms 'below' and 'particular' in S8 and S9 to improve clarity and structure."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0018",
+      "task": 2,
+      "true_overall": 8.5,
+      "pred_band": 7.5,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 7.5,
+          "fix": "Reduce the repetition of the word 'students' to improve lexical diversity."
+        },
+        "coherence_and_cohesion": {
+          "band": 7.5,
+          "fix": "Improve the flow by using a wider variety of connecting words and ensure that the sentences are not overly long. For example, in S17, consider breaking it into two sentences or using a different connecting word to enhance coherence."
+        },
+        "lexical_resource": {
+          "band": 7.5,
+          "fix": "Improve lexical variety by using synonyms or more complex vocabulary in sentence S4, such as replacing 'extremely difficult' with 'highly challenging'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 7.5,
+          "fix": "The sentence 'A classic example of this is that science is extremely difficult to understand.' could be improved by replacing 'is' with 'are', as 'difficult' is a plural adjective referring to 'theories'."
+        }
+      },
+      "next_steps": [
+        "Decrease the number of repeated words, particularly the word 'science', to enhance the overall coherence and flow of the essay.",
+        "Reduce the length of long sentences (S1 and S17) to under 32 words and use a variety of connecting words to improve the overall flow and cohesion.",
+        "Increase the use of less common words to improve the lexical resource score, currently at 9.47."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0065",
+      "task": 1,
+      "true_overall": 5.0,
+      "pred_band": 5.0,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 5.5,
+          "fix": "Revise sentence S1 to accurately reflect the prompt and task. The sentence should mention the bar chart and the consumption of fruit and vegetables, not just a bar graph."
+        },
+        "coherence_and_cohesion": {
+          "band": 4.5,
+          "fix": "Improve the flow by removing the concluding sentence and integrating the information from S6 into S5. Ensure that the comparison between age groups is more coherent and consistent."
+        },
+        "lexical_resource": {
+          "band": 5.5,
+          "fix": "Improve the vocabulary in S4 by replacing 'over than' with 'over' and 'whitch' with 'which'."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 4.5,
+          "fix": "Correct the spelling of 'depicts' to 'depicts' and improve the sentence structure in S4 by removing 'whitch' and correcting the comparison."
+        }
+      },
+      "next_steps": [
+        "Increase the word count to meet the minimum requirement by adding more details and examples. Currently, the essay is 137 words, which is 13 words short of the minimum 150 words.",
+        "Increase the variety of vocabulary to improve TTR and reduce the repetition of content words like 'females', 'vegetables', 'than', and 'males'.",
+        "Improve sentence structure and spelling in S4 to enhance grammatical range and accuracy."
+      ]
+    },
+    {
+      "Essay_ID": "IELTS_0066",
+      "task": 2,
+      "true_overall": 3.5,
+      "pred_band": 5.0,
+      "source": "ollama:qwen2.5:7b",
+      "contradictions_filtered": 0,
+      "criteria": {
+        "task_criterion": {
+          "band": 5.5,
+          "fix": "The essay needs to meet the word count requirement and improve sentence length variation. The current essay is 143 words, falling short of the minimum by 107 words. Additionally, the essay has a low sentence-length variation, with a standard deviation of only 3.5 words. To improve, the writer should add more detailed arguments and examples, and vary sentence lengths to enhance readability."
+        },
+        "coherence_and_cohesion": {
+          "band": 5.0,
+          "fix": "Improve the coherence by ensuring that the ideas flow logically and are connected more effectively. For example, in S2, clarify the relationship between rich countries and their citizens' satisfaction."
+        },
+        "lexical_resource": {
+          "band": 5.0,
+          "fix": "Improve the vocabulary in S2 by replacing 'citixens' with 'citizens' and 'icreasing' with 'increasing'. Also, use more precise and varied vocabulary in S2 and S7."
+        },
+        "grammatical_range_and_accuracy": {
+          "band": 4.5,
+          "fix": "Improve the sentence structure and ensure subject-verb agreement in S2. For example, change 'try to increase it's economic wealth have become' to 'those trying to increase their economic wealth have become'."
+        }
+      },
+      "next_steps": [
+        "Increase the word count to at least 250 words and introduce more detailed arguments and examples to support the points. Vary the sentence lengths to improve the flow and coherence of the essay.",
+        "Reduce the complexity of S2 to make the argument clearer and more coherent.",
+        "Increase the variety of vocabulary and avoid repetition of key words like 'increase', 'economic', and 'wealth'."
+      ]
+    }
+  ]
+}
