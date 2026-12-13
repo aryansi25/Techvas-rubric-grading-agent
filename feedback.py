@@ -351,7 +351,7 @@ def _pick_unused_sent(
 
 
 _SENT_REF_RE = re.compile(
-    r"(?:\[\s*)?(?:\bsentence\s+)?\bS(\d{1,3})\b(?:\s*\])?|\bsentence\s*\[\s*(\d{1,3})\s*\]|\bsentence\s+(\d{1,3})\b",
+    r"(?:\[\s*)?(?:\bsentence\s+)?\bS(\d{1,3})\b(?:\s*\])?|\bsentence\s*\[\s*(\d{1,3})\s*\]|\bsentence\s+(\d{1,3})\b|\[\s*(\d{1,2})\s*\]",
     re.IGNORECASE,
 )
 _PROMPT_META_STOPWORDS = STOPWORDS_MIN | {
@@ -374,7 +374,7 @@ def replace_sentence_ids_with_quotes(text: str, sentences: list[str]) -> str:
         return ""
 
     def _repl(m: re.Match[str]) -> str:
-        # Match uppercase 'S<num>' explicitly or 'sentence <num>' (case-insensitive)
+        # Match uppercase 'S<num>', 'sentence <num>', or standalone '[<1-2 digit num>]'
         full = m.group(0)
         if m.group(1) is not None:
             if "sentence" not in full.lower() and "[" not in full and not re.search(r"\bS\d+\b", full):
@@ -382,8 +382,12 @@ def replace_sentence_ids_with_quotes(text: str, sentences: list[str]) -> str:
             idx = int(m.group(1))
         elif m.group(2) is not None:
             idx = int(m.group(2))
-        else:
+        elif m.group(3) is not None:
             idx = int(m.group(3))
+        else:
+            idx = int(m.group(4))
+            if not (1 <= idx <= len(sentences)):
+                return full
         if 1 <= idx <= len(sentences):
             snippet = sentences[idx - 1].strip()
             if len(snippet) > 120:
@@ -589,6 +593,61 @@ TRACKED_MARKERS = tuple(
 )
 
 
+_LW_GRAMMAR_PATTERNS: tuple[tuple[re.Pattern[str], str, str], ...] = (
+    (re.compile(r"(?<![\w'-])i(?![\w'-])"), "I", "Capitalize pronoun 'I'."),
+    (re.compile(r"\b([a-z]{2,})\s+\1\b", re.IGNORECASE), "", "Remove repeated adjacent word."),
+    (re.compile(r"\b(?:he|she|it)\s+(?:go|do|have|are|were)\b", re.IGNORECASE), "", "Check subject-verb agreement."),
+    (re.compile(r"\b(?:they|we|people)\s+(?:goes|is|was|has)\b", re.IGNORECASE), "", "Check plural subject-verb agreement."),
+    (
+        re.compile(r"\b(?:to|can|could|will|would|should|may|might|must)\s+(?:went|did|was|were|built)\b", re.IGNORECASE),
+        "",
+        "Use base infinitive verb after modal/'to'.",
+    ),
+    (re.compile(r"[a-z]{2,}[,;][a-zA-Z]{2,}"), "", "Insert a space after punctuation."),
+)
+
+
+def _detect_lightweight_feedback_issues(
+    essay: str,
+    prompt: str,
+    sentences: list[str],
+) -> dict[str, Any]:
+    """Zero-Java, zero-LanguageTool spelling + regex grammar scan for feedback evidence."""
+    from error_detector import detect_errors
+
+    report = detect_errors(essay, prompt, use_language_tool=False)
+    issues = list(report.get("issues", []))
+    for idx, sent in enumerate(sentences):
+        for pat, sugg, msg in _LW_GRAMMAR_PATTERNS:
+            for m in pat.finditer(sent):
+                issues.append(
+                    {
+                        "sentence_index": idx,
+                        "error_text": m.group(0),
+                        "category": "grammar",
+                        "suggested_fix": sugg,
+                        "message": msg,
+                    }
+                )
+        if len(WORD_RE.findall(sent)) >= 42:
+            issues.append(
+                {
+                    "sentence_index": idx,
+                    "error_text": sent[:60].rstrip() + ("..." if len(sent) > 60 else ""),
+                    "category": "punctuation",
+                    "suggested_fix": "split into two clearer sentences",
+                    "message": "Overly long run-on sentence (>= 42 words).",
+                }
+            )
+    return {
+        "detector": report.get("detector", "pyspellchecker_uk_fallback"),
+        "grammar_available": False,
+        "issues": issues,
+        "rates_per_100_words": report.get("rates_per_100_words", {}),
+        "issues_per_100_words": report.get("issues_per_100_words", 0.0),
+    }
+
+
 def build_essay_facts(
     essay: str,
     prompt: str,
@@ -621,12 +680,7 @@ def build_essay_facts(
         if show_language_issues():
             issues_report = detect_errors(essay, prompt)
         else:
-            issues_report = {
-                "grammar_available": False,
-                "issues": [],
-                "rates_per_100_words": {},
-                "issues_per_100_words": 0.0,
-            }
+            issues_report = _detect_lightweight_feedback_issues(essay, prompt, sentences)
 
     # Linkers present by semantic type + sentence IDs
     markers_present: dict[str, dict[str, Any]] = {}
@@ -814,7 +868,9 @@ def build_essay_facts(
             "complex_clause_count": complex_clause_count,
             "complex_sentence_ids": complex_sentence_ids,
             "lowercase_start_ids": lowercase_start_ids,
-            "has_verified_gap": bool(grammar_issues or lowercase_start_ids or std_sentence_len < 4.0 or complex_clause_count < 2),
+            "has_verified_gap": bool(
+                grammar_issues or lowercase_start_ids or long_sentence_ids or std_sentence_len < 4.0 or complex_clause_count < 2
+            ),
         },
     }
 
@@ -982,6 +1038,26 @@ def filter_contradicting_fix(
             logger.warning("Dropped contradicting spelling fix for %s (0 spelling flags): %s", criterion_key, fix_text)
             return fallback_fix, True
 
+    if criterion_key == "grammatical_range_and_accuracy":
+        drift_pat = re.compile(
+            r"\b(?:negative aspects?|positive aspects?|both views|discussion of|opposing view|counterargument|prompt requirements?)\b",
+            re.IGNORECASE,
+        )
+        gram_pat = re.compile(
+            r"\b(?:grammar|grammatical|sentence|sentences|punctuation|tense|verb|clause|clauses|agreement|comma|run-on|capital|spelling)\b",
+            re.IGNORECASE,
+        )
+        if drift_pat.search(fix_text):
+            kept_sents = [
+                s.strip()
+                for s in re.split(r"(?<=[.!?])\s+", fix_text.strip())
+                if s.strip() and not drift_pat.search(s)
+            ]
+            if kept_sents and any(gram_pat.search(s) for s in kept_sents):
+                return " ".join(kept_sents), True
+            if not gram_pat.search(fix_text):
+                return fallback_fix, True
+
     return fix_text, False
 
 
@@ -1071,10 +1147,10 @@ def _build_criterion_messages(
         "}\n"
         "CRITICAL RULES:\n"
         "1. NEVER recommend adding a discourse marker, example, conclusion, overview, or feature that is ALREADY present in FACTS.\n"
-        f"2. Focus STRICTLY on {crit_name} using ONLY its own FACTS (no spelling advice in grammar; no grammar advice in lexical).\n"
+        f"2. Focus STRICTLY on {crit_name} using ONLY its own FACTS (no spelling advice in grammar; no grammar advice in lexical; NEVER comment on viewpoints, arguments, or negative/positive aspects outside Task Response).\n"
         f"3. strength_sentence_id MUST be an integer from 1 to {len(facts['sentences'])} chosen from candidate_strength_sentences if appropriate.\n"
         f"4. gap_sentence_id: pick ONLY from unused candidate_gap_sentences for {crit_name}; NEVER pick any sentence ID in {blocked_sids}. If no verified gap applies to {crit_name}, set gap_sentence_id to null.\n"
-        "5. Never output raw internal sentence IDs like S3 or S7 inside fix or next_step; quote the relevant phrase or name the specific error instead."
+        "5. Never output raw internal sentence IDs like S3, [S3], or [5] inside fix or next_step; quote the relevant phrase or name the specific error instead."
     )
     prompt_section = f"<PROMPT_DATA>\n{prompt}\n</PROMPT_DATA>\n" if criterion_key == "task_criterion" else ""
     if facts.get("under_min_words") and criterion_key != "task_criterion" and uncapped_band is not None:

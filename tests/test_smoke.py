@@ -1074,6 +1074,44 @@ class TestIeltsAppV2(unittest.TestCase):
                 app_mod.render_score_section(fake_score_t1, t1_essay, word_count=45)
         self.assertFalse(any("Task 1 visual prompt detected" in m for m in spy_t1_off.msgs))
 
+    def test_bracket_id_sanitize_and_lightweight_feedback_grammar_signals(self) -> None:
+        essay = (
+            "It is often argued that some countries invist in devolping specialised centres for elite athletes. "
+            "In my opinion i think both public sports parks and national facilities can help the nation win medals. "
+            "Building specialised swimming complexes helps athletes get appropriate training and progress faster "
+            "because dedicated coaches monitor every session carefully throughout international tournaments every year. "
+            "On the other side, public centres give communities better daily access to basketball and football."
+        )
+        prompt = "Some countries achieve international sports by building specialised facilities. Discuss both views and give your opinion."
+        checks = check_essay(essay, prompt, 2, 6.0, checker=self.checker, mpnet_sim=0.75)
+
+        # With SHOW_LANGUAGE_ISSUES=false, zero-LT lightweight scan must still populate spelling + grammar evidence
+        with patch.dict(os.environ, {"SHOW_LANGUAGE_ISSUES": "false"}):
+            with patch("error_detector.get_language_tool", side_effect=AssertionError("LT must not run")):
+                facts = build_essay_facts(essay, prompt, 2, 6.0, checks, issues_report=None)
+        self.assertIn("invist", facts["spelling_flags"])
+        self.assertTrue(any(g["error_text"] == "i" for g in facts["grammar_issues"]))
+        self.assertTrue(facts["criterion_evidence"]["grammatical_range_and_accuracy"]["has_verified_gap"])
+
+        # Bare [2] must resolve to sentence 2 quote while [2020] stays intact
+        raw_fix = "Check agreement in [2] and compare data from [2020]."
+        sanitized = feedback.sanitize_user_text(raw_fix, facts)
+        self.assertNotIn("[2]", sanitized)
+        self.assertIn("In my opinion i think", sanitized)
+        self.assertIn("[2020]", sanitized)
+
+        # Cross-criterion drift in GRA fix strips off-criterion argument sentence while keeping grammar advice
+        drift_fix = (
+            "There is a gap in the discussion of the negative aspects of specialised facilities. "
+            "Capitalize the pronoun 'i' and tighten verb agreement."
+        )
+        cleaned_gra, dropped_gra = filter_contradicting_fix(
+            drift_fix, "grammatical_range_and_accuracy", facts, "Review verb agreement."
+        )
+        self.assertTrue(dropped_gra)
+        self.assertNotIn("negative aspects", cleaned_gra)
+        self.assertIn("Capitalize the pronoun", cleaned_gra)
+
 
 if __name__ == "__main__":
     unittest.main()
