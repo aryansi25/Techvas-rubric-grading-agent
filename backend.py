@@ -31,7 +31,7 @@ from db import (
     create_feedback_job,
     update_feedback_job,
 )
-from error_detector import detect_errors
+from error_detector import GRAMMAR_UNAVAILABLE_NOTICE, detect_errors
 from feedback import CIRCUIT_BREAKER, generate_feedback, is_ollama_available
 from model import (
     MODEL_PATH,
@@ -93,12 +93,19 @@ def _get_loaded_model() -> dict[str, Any]:
 
 
 def _get_or_detect_issues(essay: str, prompt: str) -> dict[str, Any]:
+    lt_disabled = os.getenv("DISABLE_LANGUAGETOOL", "").strip().lower() in ("1", "true", "yes")
     cached = get_cached_issues(essay)
-    if cached is not None:
+    if cached is not None and not (lt_disabled and cached.get("grammar_available")):
         return cached
-    report = detect_errors(essay, prompt)
+    report = detect_errors(essay, prompt, use_language_tool=not lt_disabled)
     save_cached_issues(essay, report)
     return report
+
+
+def _grammar_notice_for(issues_report: dict[str, Any] | None) -> str | None:
+    if not issues_report or issues_report.get("grammar_available", True):
+        return None
+    return str(issues_report.get("grammar_notice") or GRAMMAR_UNAVAILABLE_NOTICE)
 
 
 def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
@@ -128,6 +135,7 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
             "flags": cached_score["flags"],
             "checks": c_checks,
             "issues_report": issues_report,
+            "grammar_notice": _grammar_notice_for(issues_report),
             "model_version": model_version,
             "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
         }
@@ -184,6 +192,7 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
         "flags": check_res["flags"],
         "checks": check_res,
         "issues_report": issues_report,
+        "grammar_notice": _grammar_notice_for(issues_report),
         "model_version": model_version,
         "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
     }

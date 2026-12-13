@@ -62,9 +62,14 @@ _LT_SINGLETON: Any = None
 _LT_INIT_ATTEMPTED = False
 
 
+GRAMMAR_UNAVAILABLE_NOTICE = "Grammar checking unavailable (spelling only)"
+
+
 def get_language_tool(force_retry: bool = False):
     """Lazily initialize singleton LanguageTool('en-GB') server if Java & loopback HTTP work."""
     global _LT_SINGLETON, _LT_INIT_ATTEMPTED
+    if os.getenv("DISABLE_LANGUAGETOOL", "").strip().lower() in ("1", "true", "yes"):
+        return None
     if _LT_SINGLETON is not None and not force_retry:
         return _LT_SINGLETON
     if _LT_INIT_ATTEMPTED and not force_retry:
@@ -230,6 +235,7 @@ def _package_report(
     return {
         "detector": detector,
         "grammar_available": grammar_available,
+        "grammar_notice": None if grammar_available else GRAMMAR_UNAVAILABLE_NOTICE,
         "word_count": len(words),
         "total_issues": total,
         "issues_per_100_words": round(total / wc * 100.0, 2),

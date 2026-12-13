@@ -26,7 +26,7 @@ from db import (
     save_feedback_record,
     save_score_record,
 )
-from error_detector import detect_errors, render_highlighted_essay_html
+from error_detector import GRAMMAR_UNAVAILABLE_NOTICE, detect_errors, render_highlighted_essay_html
 from feedback import generate_feedback
 from model import (
     MODEL_PATH,
@@ -114,6 +114,7 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
             "flags": cached_score["flags"],
             "checks": c_checks,
             "issues_report": issues_report,
+            "grammar_notice": get_grammar_notice(issues_report),
             "model_version": model_version,
             "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
         }
@@ -172,6 +173,7 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
         "flags": check_res["flags"],
         "checks": check_res,
         "issues_report": issues_report,
+        "grammar_notice": get_grammar_notice(issues_report),
         "model_version": model_version,
         "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
     }
@@ -265,6 +267,16 @@ def _load_history(use_api: bool) -> list[dict[str, Any]]:
             return resp.json().get("items", [])
     init_db()
     return db_get_history(limit=100)
+
+
+def get_grammar_notice(score_or_issues: dict[str, Any] | None) -> str | None:
+    """Return the exact UI notice when grammar checking is unavailable."""
+    if not score_or_issues:
+        return None
+    issues_rep = score_or_issues.get("issues_report") if "issues_report" in score_or_issues else score_or_issues
+    if not issues_rep or issues_rep.get("grammar_available", True):
+        return None
+    return str(score_or_issues.get("grammar_notice") or issues_rep.get("grammar_notice") or GRAMMAR_UNAVAILABLE_NOTICE)
 
 
 def format_bucket_stats_caption(bucket_name: str, b_acc: dict[str, Any], interval_w: float) -> str:
@@ -422,8 +434,9 @@ def main() -> None:
                 ic3.metric("Spelling / 100w", f"{rates.get('spelling', 0.0):.2f}")
                 ic4.metric("Punctuation / 100w", f"{rates.get('punctuation', 0.0):.2f}")
                 ic5.metric("Style / 100w", f"{rates.get('style', 0.0):.2f}")
-                if not issues_rep.get("grammar_available"):
-                    st.info("Grammar detection unavailable (Java/LanguageTool not running); showing UK-whitelisted spelling fallback.")
+                grammar_msg = get_grammar_notice(score_data)
+                if grammar_msg:
+                    st.warning(grammar_msg)
                 issues_list = issues_rep.get("issues", [])
                 st.markdown(render_highlighted_essay_html(essay, issues_list), unsafe_allow_html=True)
                 if issues_list:
