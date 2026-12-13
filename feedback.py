@@ -189,6 +189,7 @@ def align_criterion_bands(
     raw_bands: list[float],
     target_overall: float,
     facts: dict[str, Any] | None = None,
+    under_min_penalize_task: bool = False,
 ) -> list[float]:
     """Largest-remainder allocation so all 4 criterion bands are valid 0.5 multiples within ±1.0 of target_overall."""
     target_half = round(min(9.0, max(0.0, float(target_overall))) * 2.0) / 2.0
@@ -204,6 +205,26 @@ def align_criterion_bands(
         except (TypeError, ValueError):
             x = target_half
         parsed.append(min(9.0, max(0.0, x)))
+
+    # Phase 8.11: Under-length essays penalize ONLY task_criterion; other 3 keep their estimates within ±1.0
+    if under_min_penalize_task:
+        task_tick = lo_tick
+        other_ticks = [min(hi_tick, max(lo_tick, int(round(parsed[i] * 2.0)))) for i in (1, 2, 3)]
+        max_sum = target_ticks + 1
+        min_sum = target_ticks - 1
+        while task_tick + sum(other_ticks) > max_sum:
+            cands = [j for j in range(3) if other_ticks[j] > lo_tick]
+            if not cands:
+                break
+            pick = max(cands, key=lambda j: (other_ticks[j], -parsed[j + 1], -j))
+            other_ticks[pick] -= 1
+        while task_tick + sum(other_ticks) < min_sum:
+            cands = [j for j in range(3) if other_ticks[j] < hi_tick]
+            if not cands:
+                break
+            pick = max(cands, key=lambda j: (-other_ticks[j], parsed[j + 1], -j))
+            other_ticks[pick] += 1
+        return [round(t * 0.5, 1) for t in ([task_tick] + other_ticks)]
 
     # If model echoed identical values for all 4 criteria, rank criteria by relative FACTS strength
     if facts is not None and len({round(v * 2.0) for v in parsed}) <= 1:
@@ -1002,6 +1023,7 @@ def _build_criterion_messages(
     criterion_key: str,
     facts: dict[str, Any],
     used_gap_sids: list[int] | None = None,
+    uncapped_band: float | None = None,
 ) -> tuple[str, str]:
     labels = _criterion_labels(task, is_estimate=False)
     crit_name = labels[criterion_key]
@@ -1029,9 +1051,25 @@ def _build_criterion_messages(
         "5. Never output raw internal sentence IDs like S3 or S7 inside fix or next_step; quote the relevant phrase or name the specific error instead."
     )
     prompt_section = f"<PROMPT_DATA>\n{prompt}\n</PROMPT_DATA>\n" if criterion_key == "task_criterion" else ""
+    if facts.get("under_min_words") and criterion_key != "task_criterion" and uncapped_band is not None:
+        ref_band = float(uncapped_band)
+        band_note = (
+            f"Reference quality level: {ref_band:.1f}. Score '{crit_name}' independently on its own quality in 0.5 steps "
+            "(do NOT penalize this criterion for overall word count; only Task Achievement/Response takes the length penalty)."
+        )
+    elif facts.get("under_min_words") and criterion_key == "task_criterion":
+        ref_band = max(0.0, float(overall_band) - 1.0)
+        band_note = (
+            f"Reference overall band (capped): {overall_band:.1f}. Because the essay is under the {facts['min_words']}-word minimum, "
+            f"apply an under-length Task penalty toward {ref_band:.1f} within [{max(0.0, overall_band - 1.0):.1f}, {overall_band:.1f}]."
+        )
+    else:
+        band_note = (
+            f"Reference overall band: {overall_band:.1f}. Score '{crit_name}' independently in 0.5 steps within [{max(0.0, overall_band - 1.0):.1f}, {min(9.0, overall_band + 1.0):.1f}] "
+            "(adjust -0.5 or -1.0 if FACTS show clear errors/gaps, or +0.5 if FACTS show strong evidence — do NOT blindly copy the overall band)."
+        )
     user_prompt = (
-        f"Reference overall band: {overall_band:.1f}. Score '{crit_name}' independently in 0.5 steps within [{max(0.0, overall_band - 1.0):.1f}, {min(9.0, overall_band + 1.0):.1f}] "
-        "(adjust -0.5 or -1.0 if FACTS show clear errors/gaps, or +0.5 if FACTS show strong evidence — do NOT blindly copy the overall band).\n"
+        f"{band_note}\n"
         f"criterion_has_verified_gap={ev.get('has_verified_gap', True)}\n"
         f"{facts_block}\n"
         f"{prompt_section}"
@@ -1136,11 +1174,15 @@ def generate_feedback(
     last_err = ""
     aborted = False
 
+    raw_uncapped_ref = checks.get("raw_ml_band")
+    if raw_uncapped_ref is None:
+        raw_uncapped_ref = overall_band
+
     def _run_one_criterion(c_key: str) -> tuple[dict[str, Any] | None, str]:
         if not CIRCUIT_BREAKER.allow_request():
             return None, "Ollama circuit breaker OPEN."
         sys_p, usr_p = _build_criterion_messages(
-            essay, prompt, task, overall_band, c_key, facts
+            essay, prompt, task, overall_band, c_key, facts, uncapped_band=float(raw_uncapped_ref)
         )
         err_msg = ""
         for attempt in range(2):
@@ -1186,7 +1228,12 @@ def generate_feedback(
         )
 
     raw_bands = [crit_results[k].get("band", overall_band) for k in CRITERION_KEYS]
-    aligned_bands = align_criterion_bands(raw_bands, overall_band, facts=facts)
+    aligned_bands = align_criterion_bands(
+        raw_bands,
+        overall_band,
+        facts=facts,
+        under_min_penalize_task=bool(checks.get("under_min_words")),
+    )
 
     labels = _criterion_labels(task, is_estimate=True)
     verified_criteria: dict[str, Any] = {}
