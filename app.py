@@ -275,9 +275,9 @@ def _render_feedback_section(fb_payload: dict[str, Any]) -> None:
 
 
 def main() -> None:
-    st.title("IELTS Writing Grader & Feedback (v2)")
+    st.title("IELTS Writing Grader & Feedback (v3)")
     st.caption(
-        "Local vector + ML band predictor with criterion feedback. "
+        "Local LM + multi-encoder ML band predictor with criterion feedback. "
         "Note: Criterion scores are estimates and this is not an official IELTS score."
     )
 
@@ -332,18 +332,31 @@ def main() -> None:
             c1, c2, c3, c4, c5 = st.columns(5)
             c1.metric("Predicted Overall Band", f"{score_data['overall']:.1f}")
             checks = score_data.get("checks", {})
-            c2.metric("Likely Range (80%)", score_data.get("likely_range_str") or checks.get("likely_range_str") or "-")
-            c3.metric("Confidence", score_data["confidence"])
+            b_acc = score_data.get("bucket_accuracy") or checks.get("bucket_accuracy") or {}
+            w05_pct = b_acc.get("within_0_5_rate")
+            w05_label = f"{w05_pct*100:.0f}% (±0.5)" if w05_pct is not None else score_data["confidence"]
+            c2.metric("Bucket Accuracy", w05_label)
+            c3.metric("80% Likely Range", score_data.get("likely_range_str") or checks.get("likely_range_str") or "-")
             c4.metric("Word Count", f"{checks.get('word_count', word_count)} / {checks.get('min_words', '-')}")
             c5.metric("Prompt Similarity", f"{checks.get('prompt_similarity', 0.0):.3f}")
 
-            b_acc = score_data.get("bucket_accuracy") or checks.get("bucket_accuracy") or {}
+            interval_w = float(checks.get("interval_width", 0.0) or 0.0)
+            bucket_name = str(score_data.get("bucket") or checks.get("bucket") or "")
+            is_tail_bucket = ("low_" in bucket_name) or ("high_" in bucket_name)
             if b_acc and b_acc.get("n"):
-                st.caption(
-                    f"Bucket `{score_data.get('bucket') or checks.get('bucket')}` measured OOF accuracy: "
+                bucket_msg = (
+                    f"**Bucket `{bucket_name}` accuracy (disjoint OOF, n={b_acc.get('n')}):** "
                     f"**{b_acc.get('within_0_5_rate', 0.0)*100:.1f}%** within ±0.5 band | "
-                    f"MAE **{b_acc.get('mae', 0.0):.3f}** | Empirical 80% coverage **{b_acc.get('empirical_coverage', 0.0)*100:.1f}%** (n={b_acc.get('n')})"
+                    f"MAE **{b_acc.get('mae', 0.0):.3f}** | Mean width **{b_acc.get('mean_width', interval_w):.2f}** bands | "
+                    f"Empirical 80% coverage **{b_acc.get('empirical_coverage', 0.0)*100:.1f}%**"
                 )
+                if interval_w >= 2.0 or b_acc.get("spans_2plus_bands") or is_tail_bucket:
+                    st.warning(
+                        f"Tail/wide-band notice (interval {interval_w:.1f} bands): extreme essays (<=5.0 or >=8.5) have higher error and lower true-band coverage. "
+                        + bucket_msg
+                    )
+                else:
+                    st.info(bucket_msg)
 
             flags = score_data.get("flags", [])
             if flags:

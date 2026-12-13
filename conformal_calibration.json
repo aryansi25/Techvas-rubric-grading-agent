@@ -1,55 +1,69 @@
 {
   "target_coverage": 0.8,
-  "global_q_80": 1.0,
-  "verified_5fold_coverage": 0.8877,
+  "global_q_80": 0.7511,
+  "verified_5fold_coverage": 0.796,
+  "verified_mean_width": 1.5119,
+  "verified_median_width": 1.5,
   "buckets": {
     "task_1_low_le_5.5": {
       "n": 74,
-      "q_80": 1.163,
+      "q_80": 0.9141,
       "mae": 0.6419,
       "within_0_5_rate": 0.6216,
-      "empirical_coverage": 0.9459,
-      "mean_width": 2.4527
+      "empirical_coverage": 0.8108,
+      "mean_width": 1.6351,
+      "median_width": 1.5,
+      "spans_2plus_bands": false
     },
     "task_1_mid_6.0_7.0": {
       "n": 454,
-      "q_80": 1.0854,
+      "q_80": 0.8365,
       "mae": 0.6509,
       "within_0_5_rate": 0.6145,
-      "empirical_coverage": 0.9031,
-      "mean_width": 2.1905
+      "empirical_coverage": 0.7974,
+      "mean_width": 1.5903,
+      "median_width": 1.5,
+      "spans_2plus_bands": false
     },
     "task_1_high_ge_7.5": {
       "n": 30,
-      "q_80": 1.2213,
+      "q_80": 0.9724,
       "mae": 0.7,
       "within_0_5_rate": 0.5667,
-      "empirical_coverage": 0.9667,
-      "mean_width": 2.35
+      "empirical_coverage": 0.7667,
+      "mean_width": 1.7,
+      "median_width": 1.5,
+      "spans_2plus_bands": false
     },
     "task_2_low_le_5.5": {
       "n": 53,
-      "q_80": 0.8168,
+      "q_80": 0.5679,
       "mae": 0.4811,
       "within_0_5_rate": 0.7547,
-      "empirical_coverage": 0.9057,
-      "mean_width": 1.5472
+      "empirical_coverage": 0.8302,
+      "mean_width": 1.2358,
+      "median_width": 1.0,
+      "spans_2plus_bands": false
     },
     "task_2_mid_6.0_7.0": {
       "n": 451,
-      "q_80": 0.9012,
+      "q_80": 0.6523,
       "mae": 0.6031,
       "within_0_5_rate": 0.6785,
-      "empirical_coverage": 0.8692,
-      "mean_width": 1.7461
+      "empirical_coverage": 0.7871,
+      "mean_width": 1.3625,
+      "median_width": 1.5,
+      "spans_2plus_bands": false
     },
     "task_2_high_ge_7.5": {
       "n": 203,
-      "q_80": 1.1,
+      "q_80": 0.8511,
       "mae": 0.5764,
       "within_0_5_rate": 0.665,
-      "empirical_coverage": 0.867,
-      "mean_width": 2.1108
+      "empirical_coverage": 0.803,
+      "mean_width": 1.6675,
+      "median_width": 1.5,
+      "spans_2plus_bands": false
     }
   }
 }

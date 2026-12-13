@@ -147,6 +147,22 @@ def _conformal_quantile(residuals: np.ndarray, alpha: float = 0.20) -> float:
     return float(np.quantile(residuals, level))
 
 
+def _rounded_conformal_scores(preds_cont: np.ndarray, y_true: np.ndarray) -> np.ndarray:
+    """Exact split-conformal score for half-band intervals [min(pb, round(p-q)), max(pb, round(p+q))].
+
+    Eliminates the ~+0.25 residual inflation caused by rounding continuous thresholds onto 0.5 bands.
+    """
+    p_c = np.clip(np.asarray(preds_cont, dtype=np.float64), 0.0, 9.0)
+    y_arr = np.asarray(y_true, dtype=np.float64)
+    p_b = np.round(p_c * 2.0) / 2.0
+    scores = np.zeros(len(y_arr), dtype=np.float64)
+    hi_mask = y_arr > p_b + 1e-9
+    lo_mask = y_arr < p_b - 1e-9
+    scores[hi_mask] = np.maximum(0.0, (y_arr[hi_mask] - 0.249) - p_c[hi_mask] + 1e-4)
+    scores[lo_mask] = np.maximum(0.0, p_c[lo_mask] - (y_arr[lo_mask] + 0.249) + 1e-4)
+    return scores
+
+
 def build_conformal_table(
     oof_preds: np.ndarray,
     y_true: np.ndarray,
@@ -163,64 +179,96 @@ def build_conformal_table(
     p_band = np.round(np.clip(oof_preds, 0.0, 9.0) * 2.0) / 2.0
     buckets_arr = np.array([_band_bucket_name(float(pb)) for pb in p_band])
 
-    global_res_c = np.abs(y_true - oof_preds)
-    global_q = _conformal_quantile(global_res_c, alpha=alpha)
+    global_scores = _rounded_conformal_scores(oof_preds, y_true)
+    global_q = _conformal_quantile(global_scores, alpha=alpha)
 
-    buckets: dict[str, dict[str, Any]] = {}
-    for tv in (1, 2):
-        for bk in ("low_le_5.5", "mid_6.0_7.0", "high_ge_7.5"):
-            mask = (tasks == tv) & (buckets_arr == bk)
-            n = int(np.sum(mask))
-            if n >= min_bucket_n:
-                sub_p = oof_preds[mask]
-                sub_pb = p_band[mask]
-                sub_y = y_true[mask]
-            else:
-                # Fallback to bucket across both tasks, then global
-                bk_mask = buckets_arr == bk
-                if int(np.sum(bk_mask)) >= min_bucket_n:
-                    sub_p, sub_pb, sub_y = oof_preds[bk_mask], p_band[bk_mask], y_true[bk_mask]
-                else:
-                    sub_p, sub_pb, sub_y = oof_preds, p_band, y_true
+    def _fit_bucket_q(sub_p: np.ndarray, sub_y: np.ndarray) -> float:
+        return _conformal_quantile(_rounded_conformal_scores(sub_p, sub_y), alpha=alpha)
 
-            res_c = np.abs(sub_y - sub_p)
-            res_b = np.abs(sub_y - sub_pb)
-            q80 = _conformal_quantile(res_c, alpha=alpha)
-            lo = np.minimum(sub_pb, np.round(np.clip(sub_p - q80, 0.0, 9.0) * 2.0) / 2.0)
-            hi = np.maximum(sub_pb, np.round(np.clip(sub_p + q80, 0.0, 9.0) * 2.0) / 2.0)
-            cov = float(np.mean((sub_y >= lo) & (sub_y <= hi)))
-            buckets[f"task_{tv}_{bk}"] = {
-                "n": n,
-                "q_80": round(q80, 4),
-                "mae": round(float(np.mean(res_b)), 4),
-                "within_0_5_rate": round(float(np.mean(res_b <= 0.5)), 4),
-                "empirical_coverage": round(cov, 4),
-                "mean_width": round(float(np.mean(hi - lo)), 4),
-            }
-
+    # Disjoint 5-fold CV metrics per bucket when groups are supplied (never in-sample)
+    disjoint_hits: dict[str, list[bool]] = {f"task_{tv}_{bk}": [] for tv in (1, 2) for bk in ("low_le_5.5", "mid_6.0_7.0", "high_ge_7.5")}
+    disjoint_widths: dict[str, list[float]] = {k: [] for k in disjoint_hits}
+    disjoint_abs_err: dict[str, list[float]] = {k: [] for k in disjoint_hits}
     verified_cov = None
+    verified_mean_w = None
+    verified_med_w = None
+
     if groups is not None and len(groups) == len(y_true):
-        gkf = GroupKFold(n_splits=5, shuffle=True, random_state=123)
-        cov_hits: list[bool] = []
+        gkf = GroupKFold(n_splits=5, shuffle=True, random_state=42)
+        all_hits: list[bool] = []
+        all_widths: list[float] = []
         for tr_i, va_i in gkf.split(np.zeros(len(y_true)), y_true, groups=groups):
+            q_glob_f = _conformal_quantile(_rounded_conformal_scores(oof_preds[tr_i], y_true[tr_i]), alpha=alpha)
             for tv in (1, 2):
                 for bk in ("low_le_5.5", "mid_6.0_7.0", "high_ge_7.5"):
+                    bkey = f"task_{tv}_{bk}"
                     mtr = tr_i[(tasks[tr_i] == tv) & (buckets_arr[tr_i] == bk)]
                     mva = va_i[(tasks[va_i] == tv) & (buckets_arr[va_i] == bk)]
                     if len(mva) == 0:
                         continue
                     if len(mtr) < min_bucket_n:
                         mtr = tr_i[buckets_arr[tr_i] == bk]
-                    q_f = _conformal_quantile(np.abs(y_true[mtr] - oof_preds[mtr]), alpha=alpha) if len(mtr) > 0 else global_q
+                    q_f = _fit_bucket_q(oof_preds[mtr], y_true[mtr]) if len(mtr) >= min_bucket_n else q_glob_f
                     lo_v = np.minimum(p_band[mva], np.round(np.clip(oof_preds[mva] - q_f, 0.0, 9.0) * 2.0) / 2.0)
                     hi_v = np.maximum(p_band[mva], np.round(np.clip(oof_preds[mva] + q_f, 0.0, 9.0) * 2.0) / 2.0)
-                    cov_hits.extend(((y_true[mva] >= lo_v) & (y_true[mva] <= hi_v)).tolist())
-        verified_cov = round(float(np.mean(cov_hits)), 4) if cov_hits else None
+                    hits = ((y_true[mva] >= lo_v) & (y_true[mva] <= hi_v)).tolist()
+                    widths = (hi_v - lo_v).tolist()
+                    errs = np.abs(y_true[mva] - p_band[mva]).tolist()
+                    disjoint_hits[bkey].extend(hits)
+                    disjoint_widths[bkey].extend(widths)
+                    disjoint_abs_err[bkey].extend(errs)
+                    all_hits.extend(hits)
+                    all_widths.extend(widths)
+        verified_cov = round(float(np.mean(all_hits)), 4) if all_hits else None
+        verified_mean_w = round(float(np.mean(all_widths)), 4) if all_widths else None
+        verified_med_w = round(float(np.median(all_widths)), 4) if all_widths else None
+
+    buckets: dict[str, dict[str, Any]] = {}
+    for tv in (1, 2):
+        for bk in ("low_le_5.5", "mid_6.0_7.0", "high_ge_7.5"):
+            bkey = f"task_{tv}_{bk}"
+            mask = (tasks == tv) & (buckets_arr == bk)
+            n = int(np.sum(mask))
+            if n >= min_bucket_n:
+                sub_p, sub_pb, sub_y = oof_preds[mask], p_band[mask], y_true[mask]
+            else:
+                bk_mask = buckets_arr == bk
+                if int(np.sum(bk_mask)) >= min_bucket_n:
+                    sub_p, sub_pb, sub_y = oof_preds[bk_mask], p_band[bk_mask], y_true[bk_mask]
+                else:
+                    sub_p, sub_pb, sub_y = oof_preds, p_band, y_true
+
+            q80 = _fit_bucket_q(sub_p, sub_y)
+            if disjoint_hits[bkey]:
+                cov = float(np.mean(disjoint_hits[bkey]))
+                mean_w = float(np.mean(disjoint_widths[bkey]))
+                med_w = float(np.median(disjoint_widths[bkey]))
+                err_arr = np.asarray(disjoint_abs_err[bkey], dtype=np.float64)
+            else:
+                lo = np.minimum(sub_pb, np.round(np.clip(sub_p - q80, 0.0, 9.0) * 2.0) / 2.0)
+                hi = np.maximum(sub_pb, np.round(np.clip(sub_p + q80, 0.0, 9.0) * 2.0) / 2.0)
+                cov = float(np.mean((sub_y >= lo) & (sub_y <= hi)))
+                mean_w = float(np.mean(hi - lo))
+                med_w = float(np.median(hi - lo))
+                err_arr = np.abs(sub_y - sub_pb)
+
+            buckets[bkey] = {
+                "n": n,
+                "q_80": round(q80, 4),
+                "mae": round(float(np.mean(err_arr)), 4),
+                "within_0_5_rate": round(float(np.mean(err_arr <= 0.5)), 4),
+                "empirical_coverage": round(cov, 4),
+                "mean_width": round(mean_w, 4),
+                "median_width": round(med_w, 4),
+                "spans_2plus_bands": bool(mean_w >= 2.0),
+            }
 
     payload = {
         "target_coverage": round(1.0 - alpha, 2),
         "global_q_80": round(global_q, 4),
         "verified_5fold_coverage": verified_cov,
+        "verified_mean_width": verified_mean_w,
+        "verified_median_width": verified_med_w,
         "buckets": buckets,
     }
     if out_path is not None:
