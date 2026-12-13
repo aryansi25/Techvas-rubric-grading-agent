@@ -663,7 +663,7 @@ def fit_v3_lm_3enc_model(
     X_18 = extract_features_batch(df_all)
     X_num_lm = np.hstack([X_18, spell_v2.reshape(-1, 1), X_lm])
 
-    # 5-fold GroupKFold OOF predictions to fit low-dim 1D stacker and Isotonic calibrator cleanly
+    # Outer 5-fold GroupKFold with STRICT INNER OOF stacker + isotonic calibration (Phase 7.1 leak-free)
     gkf = GroupKFold(n_splits=5, shuffle=True, random_state=42)
     folds = list(gkf.split(df_all, y, groups=groups))
 
@@ -671,37 +671,70 @@ def fit_v3_lm_3enc_model(
     oof_mp = np.zeros(len(df_all), dtype=np.float64)
     oof_bg = np.zeros(len(df_all), dtype=np.float64)
     oof_gt = np.zeros(len(df_all), dtype=np.float64)
+    oof_stack = np.zeros(len(df_all), dtype=np.float64)
+    oof_cal = np.zeros(len(df_all), dtype=np.float64)
 
-    for tr_idx, val_idx in folds:
+    def _fit_tfidf_branch(tr_i: np.ndarray, va_i: np.ndarray) -> np.ndarray:
         wv_f = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=15000, sublinear_tf=True)
         cv_f = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=3, max_features=20000, sublinear_tf=True)
-        tr_t = [texts[i] for i in tr_idx]
-        va_t = [texts[i] for i in val_idx]
+        tr_t = [texts[i] for i in tr_i]
+        va_t = [texts[i] for i in va_i]
         sc_f = StandardScaler()
-        Xs_tr = hstack([wv_f.fit_transform(tr_t), cv_f.fit_transform(tr_t), csr_matrix(sc_f.fit_transform(X_num_lm[tr_idx]))]).tocsr()
-        Xs_va = hstack([wv_f.transform(va_t), cv_f.transform(va_t), csr_matrix(sc_f.transform(X_num_lm[val_idx]))]).tocsr()
-        rt_f = Ridge(alpha=10.0, random_state=42).fit(Xs_tr, y[tr_idx])
-        oof_tf[val_idx] = np.clip(rt_f.predict(Xs_va), 0.0, 9.0)
+        Xs_tr = hstack([wv_f.fit_transform(tr_t), cv_f.fit_transform(tr_t), csr_matrix(sc_f.fit_transform(X_num_lm[tr_i]))]).tocsr()
+        Xs_va = hstack([wv_f.transform(va_t), cv_f.transform(va_t), csr_matrix(sc_f.transform(X_num_lm[va_i]))]).tocsr()
+        rt_f = Ridge(alpha=10.0, random_state=42).fit(Xs_tr, y[tr_i])
+        return np.clip(rt_f.predict(Xs_va), 0.0, 9.0)
 
-        for arr, out_arr in ((X_emb, oof_mp), (X_bge, oof_bg), (X_gte, oof_gt)):
-            rm_f = RidgeCV(alphas=np.array([0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0]))
-            rm_f.fit(arr[tr_idx], y[tr_idx])
-            out_arr[val_idx] = np.clip(rm_f.predict(arr[val_idx]), 0.0, 9.0)
+    def _fit_emb_branch(arr: np.ndarray, tr_i: np.ndarray, va_i: np.ndarray) -> np.ndarray:
+        rm_f = RidgeCV(alphas=np.array([0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0]))
+        rm_f.fit(arr[tr_i], y[tr_i])
+        return np.clip(rm_f.predict(arr[va_i]), 0.0, 9.0)
 
-    # Fit OOF stacker + OOF calibrated scores across folds for leak-free calibration & conformal residuals
-    M_oof = np.column_stack([oof_tf, oof_mp, oof_bg, oof_gt])
-    oof_stack = np.zeros(len(df_all), dtype=np.float64)
     for tr_idx, val_idx in folds:
+        v_tf = _fit_tfidf_branch(tr_idx, val_idx)
+        v_mp = _fit_emb_branch(X_emb, tr_idx, val_idx)
+        v_bg = _fit_emb_branch(X_bge, tr_idx, val_idx)
+        v_gt = _fit_emb_branch(X_gte, tr_idx, val_idx)
+        oof_tf[val_idx] = v_tf
+        oof_mp[val_idx] = v_mp
+        oof_bg[val_idx] = v_bg
+        oof_gt[val_idx] = v_gt
+
+        # Strictly inner 5-fold GroupKFold inside outer tr_idx (val_idx never touched)
+        in_gkf = GroupKFold(n_splits=5, shuffle=True, random_state=42)
+        in_folds = list(in_gkf.split(np.zeros(len(tr_idx)), y[tr_idx], groups=groups[tr_idx]))
+        in_tf = np.zeros(len(tr_idx), dtype=np.float64)
+        in_mp = np.zeros(len(tr_idx), dtype=np.float64)
+        in_bg = np.zeros(len(tr_idx), dtype=np.float64)
+        in_gt = np.zeros(len(tr_idx), dtype=np.float64)
+        for itr, ival in in_folds:
+            atr, ava = tr_idx[itr], tr_idx[ival]
+            in_tf[ival] = _fit_tfidf_branch(atr, ava)
+            in_mp[ival] = _fit_emb_branch(X_emb, atr, ava)
+            in_bg[ival] = _fit_emb_branch(X_bge, atr, ava)
+            in_gt[ival] = _fit_emb_branch(X_gte, atr, ava)
+
+        M_in = np.column_stack([in_tf, in_mp, in_bg, in_gt])
+        M_va = np.column_stack([v_tf, v_mp, v_bg, v_gt])
         sc_m = StandardScaler()
         meta_f = RidgeCV(alphas=np.array([1.0, 5.0, 10.0, 25.0, 50.0, 100.0]))
-        meta_f.fit(sc_m.fit_transform(M_oof[tr_idx]), y[tr_idx])
-        oof_stack[val_idx] = np.clip(meta_f.predict(sc_m.transform(M_oof[val_idx])), 0.0, 9.0)
+        meta_f.fit(sc_m.fit_transform(M_in), y[tr_idx])
+        val_stack = np.clip(meta_f.predict(sc_m.transform(M_va)), 0.0, 9.0)
+        oof_stack[val_idx] = val_stack
 
-    oof_cal = np.zeros(len(df_all), dtype=np.float64)
-    for tr_idx, val_idx in folds:
+        # Inner stack OOF inside tr_idx so IsotonicRegression is also fit solely inside tr_idx
+        in_stack = np.zeros(len(tr_idx), dtype=np.float64)
+        for itr, ival in in_folds:
+            sc_i = StandardScaler()
+            meta_i = RidgeCV(alphas=np.array([1.0, 5.0, 10.0, 25.0, 50.0, 100.0]))
+            meta_i.fit(sc_i.fit_transform(M_in[itr]), y[tr_idx[itr]])
+            in_stack[ival] = np.clip(meta_i.predict(sc_i.transform(M_in[ival])), 0.0, 9.0)
+
         iso_f = IsotonicRegression(y_min=0.0, y_max=9.0, out_of_bounds="clip")
-        iso_f.fit(oof_stack[tr_idx], y[tr_idx])
-        oof_cal[val_idx] = iso_f.predict(oof_stack[val_idx])
+        iso_f.fit(in_stack, y[tr_idx])
+        oof_cal[val_idx] = iso_f.predict(val_stack)
+
+    M_oof = np.column_stack([oof_tf, oof_mp, oof_bg, oof_gt])
 
     # Final models trained on full pool
     word_vec = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=15000, sublinear_tf=True)
