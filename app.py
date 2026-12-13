@@ -259,7 +259,7 @@ def _render_feedback_section(fb_payload: dict[str, Any]) -> None:
     st.info(
         fb.get(
             "disclaimer",
-            "Criterion scores are estimates calibrated to the local overall band; this is not an official IELTS score.",
+            "Criterion scores are estimates calibrated to the local overall band; criterion bands are unvalidated and this is not an official IELTS score.",
         )
     )
     src = fb.get("source", "local")
@@ -298,7 +298,7 @@ def main() -> None:
     st.title("IELTS Writing Grader & Feedback (v3)")
     st.caption(
         "Local LM + multi-encoder ML band predictor with criterion feedback. "
-        "Note: Criterion scores are estimates and this is not an official IELTS score."
+        "Note: Criterion bands are unvalidated estimates and this is not an official IELTS score."
     )
 
     api_up = _api_available()

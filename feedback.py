@@ -184,21 +184,48 @@ def verify_quote_in_essay(quote: str | None, essay: str) -> str | None:
     return None
 
 
-def align_criterion_bands(raw_bands: list[float], target_overall: float) -> list[float]:
-    """Largest-remainder allocation so all 4 criterion bands are valid 0.5 multiples whose mean rounds to target_overall."""
+def align_criterion_bands(
+    raw_bands: list[float],
+    target_overall: float,
+    facts: dict[str, Any] | None = None,
+) -> list[float]:
+    """Largest-remainder allocation so all 4 criterion bands are valid 0.5 multiples within ±1.0 of target_overall."""
     target_half = round(min(9.0, max(0.0, float(target_overall))) * 2.0) / 2.0
-    target_ticks = int(round(target_half * 2.0)) * 4  # sum of 4 bands in 0.5-unit ticks (each in 0..18)
+    target_tick_single = int(round(target_half * 2.0))
+    target_ticks = target_tick_single * 4
+    lo_tick = max(0, target_tick_single - 2)   # -1.0 band in 0.5 ticks
+    hi_tick = min(18, target_tick_single + 2)  # +1.0 band in 0.5 ticks
 
-    raw_ticks: list[float] = []
+    parsed: list[float] = []
     for val in raw_bands:
         try:
             x = float(val)
         except (TypeError, ValueError):
             x = target_half
-        raw_ticks.append(min(18.0, max(0.0, x * 2.0)))
+        parsed.append(min(9.0, max(0.0, x)))
 
+    # If model echoed identical values for all 4 criteria, rank criteria by relative FACTS strength
+    if facts is not None and len({round(v * 2.0) for v in parsed}) <= 1:
+        ev = facts.get("criterion_evidence", {})
+        tr = ev.get("task_criterion", {})
+        cc = ev.get("coherence_and_cohesion", {})
+        lr = ev.get("lexical_resource", {})
+        gra = ev.get("grammatical_range_and_accuracy", {})
+        # Higher = relatively stronger criterion; lower = weaker criterion
+        tr_score = (-0.8 if (tr.get("under_min_words") or facts.get("off_topic")) else 0.8) - 0.15 * len(tr.get("missing_prompt_terms", []))
+        cc_score = (0.4 * len(cc.get("linkers_by_type", {}))) + (0.5 if cc.get("paragraph_count", 1) >= 3 else -0.5)
+        lr_score = (lr.get("uncommon_word_pct", 15.0) / 25.0) - 0.4 * len(lr.get("spelling_issues", [])) - 0.15 * len(lr.get("repeated_content_words", []))
+        gra_score = (0.2 * gra.get("complex_clause_count", 0)) - 0.45 * len(gra.get("grammar_issues", []))
+        rel = [tr_score, cc_score, lr_score, gra_score]
+        if max(rel) - min(rel) > 1e-6:
+            mean_rel = sum(rel) / 4.0
+            span = max(max(abs(r - mean_rel) for r in rel), 1e-6)
+            adj = [round(max(-0.5, min(0.5, 0.5 * (r - mean_rel) / span)) * 2.0) / 2.0 for r in rel]
+            parsed = [min(9.0, max(0.0, p + a)) for p, a in zip(parsed, adj)]
+
+    raw_ticks = [min(float(hi_tick), max(float(lo_tick), v * 2.0)) for v in parsed]
     delta = (target_ticks - sum(raw_ticks)) / 4.0
-    shifted = [min(18.0, max(0.0, t + delta)) for t in raw_ticks]
+    shifted = [min(float(hi_tick), max(float(lo_tick), t + delta)) for t in raw_ticks]
 
     base_ticks = [int(math.floor(s)) for s in shifted]
     remainders = [s - b for s, b in zip(shifted, base_ticks)]
@@ -209,7 +236,7 @@ def align_criterion_bands(raw_bands: list[float], target_overall: float) -> list
         while diff > 0:
             progressed = False
             for idx in order:
-                if base_ticks[idx] < 18 and diff > 0:
+                if base_ticks[idx] < hi_tick and diff > 0:
                     base_ticks[idx] += 1
                     diff -= 1
                     progressed = True
@@ -220,7 +247,7 @@ def align_criterion_bands(raw_bands: list[float], target_overall: float) -> list
         while diff < 0:
             progressed = False
             for idx in order:
-                if base_ticks[idx] > 0 and diff < 0:
+                if base_ticks[idx] > lo_tick and diff < 0:
                     base_ticks[idx] -= 1
                     diff += 1
                     progressed = True
@@ -972,7 +999,8 @@ def _build_criterion_messages(
     )
     prompt_section = f"<PROMPT_DATA>\n{prompt}\n</PROMPT_DATA>\n" if criterion_key == "task_criterion" else ""
     user_prompt = (
-        f"Reference overall band: {overall_band:.1f}. Choose a realistic 0.5-step band in [{max(0.0, overall_band - 1.0):.1f}, {min(9.0, overall_band + 1.0):.1f}].\n"
+        f"Reference overall band: {overall_band:.1f}. Score '{crit_name}' independently in 0.5 steps within [{max(0.0, overall_band - 1.0):.1f}, {min(9.0, overall_band + 1.0):.1f}] "
+        "(adjust -0.5 or -1.0 if FACTS show clear errors/gaps, or +0.5 if FACTS show strong evidence — do NOT blindly copy the overall band).\n"
         f"criterion_has_verified_gap={ev.get('has_verified_gap', True)}\n"
         f"{facts_block}\n"
         f"{prompt_section}"
@@ -1130,7 +1158,7 @@ def generate_feedback(
         )
 
     raw_bands = [crit_results[k].get("band", overall_band) for k in CRITERION_KEYS]
-    aligned_bands = align_criterion_bands(raw_bands, overall_band)
+    aligned_bands = align_criterion_bands(raw_bands, overall_band, facts=facts)
 
     labels = _criterion_labels(task, is_estimate=True)
     verified_criteria: dict[str, Any] = {}
@@ -1227,7 +1255,10 @@ def generate_feedback(
 
     return {
         "source": f"ollama:{model_name}",
-        "disclaimer": "Criterion scores are estimates calibrated to match the local model overall band; this is not an official IELTS score.",
+        "disclaimer": (
+            "Criterion scores are estimates calibrated to the local model overall band; "
+            "criterion bands are unvalidated and this is not an official IELTS score."
+        ),
         "overall_band": round(overall_band, 2),
         "criteria": verified_criteria,
         "next_steps": valid_steps[:3],
