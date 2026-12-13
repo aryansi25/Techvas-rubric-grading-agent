@@ -3350,6 +3350,97 @@
         "max": 38.2
       },
       "elapsed_sec": 363.7
+    },
+    "8_10_latency": {
+      "protocol": "Phase 8.10 Concurrent 4-Call Async Benchmark (n=10 essays)",
+      "target_first_result_sec": 2.0,
+      "time_to_first_result_cold_sec": {
+        "n": 10,
+        "p50": 0.942,
+        "p95": 2.493,
+        "mean": 1.237,
+        "min": 0.617,
+        "max": 3.014
+      },
+      "time_to_first_result_warm_ms": {
+        "n": 10,
+        "p50": 7.671,
+        "p95": 10.789,
+        "mean": 8.336,
+        "min": 6.912,
+        "max": 11.188
+      },
+      "async_feedback_only_sec": {
+        "n": 10,
+        "p50": 13.383,
+        "p95": 17.67,
+        "mean": 13.69,
+        "min": 10.389,
+        "max": 18.557
+      },
+      "time_to_full_feedback_sec": {
+        "n": 10,
+        "p50": 14.183,
+        "p95": 19.923,
+        "mean": 14.926,
+        "min": 11.317,
+        "max": 20.187
+      },
+      "ollama_num_parallel_4_ab": {
+        "status": "completed",
+        "default_3_essays_sec": [
+          13.714,
+          16.202,
+          11.317
+        ],
+        "parallel_4_3_essays_sec": [
+          15.762,
+          8.416,
+          13.013
+        ],
+        "default_mean_sec": 13.744,
+        "parallel_4_mean_sec": 12.397
+      },
+      "sources": [
+        "ollama:qwen2.5:7b"
+      ]
+    },
+    "8_11_230w_profile": {
+      "word_count": 230,
+      "raw_ml_band": 8.056,
+      "capped_overall": 6.5,
+      "under_min_cap_applied": true,
+      "profile": {
+        "task_criterion": {
+          "label": "Task Response (Estimate)",
+          "band": 5.5,
+          "quoted_gap": "Furthermore, affordable fares strengthen social mobility for university students, shift workers, and elderly citizens who cannot drive private vehicles daily.",
+          "fix": "The essay lacks discussion on the term 'invest' and 'rather' as mentioned in the prompt. Add a sentence comparing the investment in public transport versus road construction to address these missing terms."
+        },
+        "coherence_and_cohesion": {
+          "label": "Coherence and Cohesion (Estimate)",
+          "band": 7.0,
+          "quoted_gap": "On the one hand, building new highways improves freight logistics and serves commuters in outer districts where rail connections remain unavailable.",
+          "fix": "The essay effectively uses linkers like 'while' and 'however' to contrast the benefits of public transportation with those of road expansion. However, there is a gap in the flow between paragraph 2 and 3, where the essay transitions from discussing the benefits of public transportation to the drawbacks of road expansion. Adding a sentence like 'In contrast, while expanding road networks can offer some immediate advantages, they often lead to long-term congestion and environmental issues.' would improve coherence."
+        },
+        "lexical_resource": {
+          "label": "Lexical Resource (Estimate)",
+          "band": 7.0,
+          "quoted_gap": "However, new lanes quickly induce additional private car trips, which restores peak-hour bottlenecks and raises exhaust emissions within a few years.",
+          "fix": "The essay effectively uses a variety of vocabulary, but it could benefit from more nuanced language to enhance the discussion. For example, in sentence \"However, new lanes quickly induce additional private car trips, which restores peak-hour bottlenecks and raises exhau...\", 'induce' could be replaced with 'encourage' to better convey the idea of private car trips increasing. Sentence \"While expanding road networks can provide temporary relief for private motorists, investing in public transportation...\" already uses good vocabulary, but 'far greater' can be replaced with 'significantly greater' to add more precision."
+        },
+        "grammatical_range_and_accuracy": {
+          "label": "Grammatical Range and Accuracy (Estimate)",
+          "band": 7.0,
+          "quoted_gap": "no specific gap found",
+          "fix": "The essay demonstrates a strong range of complex sentences, including subordinate clauses and varied punctuation. However, there is a gap in providing specific examples or data to support the claims, which could further enhance the argument."
+        }
+      },
+      "next_steps": [
+        "Ensure that each paragraph clearly introduces a topic and that transitions between paragraphs are smooth and logical. This can be achieved by adding a sentence that bridges the gap between the benefits of public transportation and the drawbacks of road expansion.",
+        "Consider using more sophisticated synonyms and phrases to further enrich the vocabulary. For instance, instead of 'private car trips,' you could use 'personal vehicle journeys' or 'individual automobile excursions.'",
+        "Consider adding specific examples or data to support the claims about the benefits of public transportation and the drawbacks of expanding road networks. This will strengthen the overall argument and provide more evidence to back up the points made."
+      ]
     }
   }
 }
