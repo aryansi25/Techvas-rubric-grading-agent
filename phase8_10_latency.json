@@ -1,0 +1,54 @@
+{
+  "protocol": "Phase 8.10 Concurrent 4-Call Async Benchmark (n=10 essays)",
+  "target_first_result_sec": 2.0,
+  "time_to_first_result_cold_sec": {
+    "n": 10,
+    "p50": 0.942,
+    "p95": 2.493,
+    "mean": 1.237,
+    "min": 0.617,
+    "max": 3.014
+  },
+  "time_to_first_result_warm_ms": {
+    "n": 10,
+    "p50": 7.671,
+    "p95": 10.789,
+    "mean": 8.336,
+    "min": 6.912,
+    "max": 11.188
+  },
+  "async_feedback_only_sec": {
+    "n": 10,
+    "p50": 13.383,
+    "p95": 17.67,
+    "mean": 13.69,
+    "min": 10.389,
+    "max": 18.557
+  },
+  "time_to_full_feedback_sec": {
+    "n": 10,
+    "p50": 14.183,
+    "p95": 19.923,
+    "mean": 14.926,
+    "min": 11.317,
+    "max": 20.187
+  },
+  "ollama_num_parallel_4_ab": {
+    "status": "completed",
+    "default_3_essays_sec": [
+      13.714,
+      16.202,
+      11.317
+    ],
+    "parallel_4_3_essays_sec": [
+      15.762,
+      8.416,
+      13.013
+    ],
+    "default_mean_sec": 13.744,
+    "parallel_4_mean_sec": 12.397
+  },
+  "sources": [
+    "ollama:qwen2.5:7b"
+  ]
+}

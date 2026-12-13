@@ -182,7 +182,7 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
 def _feedback_via_backend_or_local(task: int, prompt: str, essay: str, score_data: dict[str, Any], use_api: bool) -> dict[str, Any]:
     if use_api:
         resp = requests.post(
-            f"{API_BASE_URL}/feedback",
+            f"{API_BASE_URL}/feedback?async_mode=true",
             json={"task": int(task), "prompt": prompt, "essay": essay},
             headers=_api_headers(),
             timeout=60,
@@ -206,7 +206,7 @@ def _feedback_via_backend_or_local(task: int, prompt: str, essay: str, score_dat
                         return pdata
                     if pdata.get("status") == "failed":
                         raise RuntimeError(pdata.get("error") or "Feedback job failed.")
-                time.sleep(1.0)
+                time.sleep(0.35)
             raise TimeoutError("Timed out polling feedback job.")
         return data
 

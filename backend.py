@@ -31,7 +31,7 @@ from db import (
     create_feedback_job,
     update_feedback_job,
 )
-from error_detector import GRAMMAR_UNAVAILABLE_NOTICE, detect_errors
+from error_detector import GRAMMAR_UNAVAILABLE_NOTICE, detect_errors, get_language_tool
 from feedback import CIRCUIT_BREAKER, generate_feedback, is_ollama_available
 from model import (
     MODEL_PATH,
@@ -50,7 +50,7 @@ STATE: dict[str, Any] = {
     "model": None,
     "checker": None,
 }
-EXECUTOR = ThreadPoolExecutor(max_workers=2)
+EXECUTOR = ThreadPoolExecutor(max_workers=4)
 
 
 class ScoreRequest(BaseModel):
@@ -241,7 +241,24 @@ async def lifespan(app: FastAPI):
     init_db()
     if MODEL_PATH.exists():
         STATE["model"] = load_model(MODEL_PATH)
+        try:
+            predict_frozen_batch(
+                STATE["model"],
+                ["Warmup sentence for local neural encoders and language model scoring."],
+                ["Discuss urban transport."],
+                [2],
+                apply_calibration=True,
+            )
+        except Exception:
+            pass
     STATE["checker"] = load_offtopic_checker()
+    if os.getenv("DISABLE_LANGUAGETOOL", "").strip().lower() not in ("1", "true", "yes"):
+        lt = get_language_tool()
+        if lt is not None:
+            try:
+                detect_errors("Warmup sentence for grammar checker.", "Prompt", use_language_tool=True)
+            except Exception:
+                pass
     yield
 
 

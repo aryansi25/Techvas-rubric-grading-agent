@@ -10,6 +10,7 @@ import re
 import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -694,6 +695,23 @@ def build_essay_facts(
         gra_strength = [i for i in range(1, len(sentences) + 1) if i not in {r["sentence_id"] for r in grammar_issues}][:2] or [1]
     gra_gap = list(dict.fromkeys([r["sentence_id"] for r in grammar_issues] + lowercase_start_ids + short_sentence_ids + long_sentence_ids))[:5]
 
+    # Pre-assign disjoint gap candidates where possible so parallel criterion calls rarely collide
+    claimed_gap_sids: set[int] = set()
+    for raw_list_name in ("lr_gap", "gra_gap", "cc_gap", "tr_gap"):
+        pass
+
+    def _dedup_cands(cands: list[int]) -> list[int]:
+        out_c = [sid for sid in cands if sid not in claimed_gap_sids]
+        if out_c:
+            claimed_gap_sids.add(out_c[0])
+            return out_c
+        return cands
+
+    lr_gap = _dedup_cands(lr_gap)
+    gra_gap = _dedup_cands(gra_gap)
+    cc_gap = _dedup_cands(cc_gap)
+    tr_gap = _dedup_cands(tr_gap)
+
     strengths: list[str] = []
     weaknesses: list[str] = []
     if not checks.get("under_min_words"):
@@ -1117,16 +1135,14 @@ def generate_feedback(
     crit_results: dict[str, dict[str, Any]] = {}
     last_err = ""
     aborted = False
-    used_gap_sids: list[int] = []
 
-    for c_key in CRITERION_KEYS:
+    def _run_one_criterion(c_key: str) -> tuple[dict[str, Any] | None, str]:
         if not CIRCUIT_BREAKER.allow_request():
-            aborted = True
-            break
+            return None, "Ollama circuit breaker OPEN."
         sys_p, usr_p = _build_criterion_messages(
-            essay, prompt, task, overall_band, c_key, facts, used_gap_sids=used_gap_sids
+            essay, prompt, task, overall_band, c_key, facts
         )
-        parsed_c: dict[str, Any] | None = None
+        err_msg = ""
         for attempt in range(2):
             try:
                 raw = _call_ollama_once(
@@ -1140,28 +1156,27 @@ def generate_feedback(
                 obj = _extract_json_object(raw)
                 if isinstance(obj, dict) and ("fix" in obj or "band" in obj):
                     CIRCUIT_BREAKER.record_success()
-                    parsed_c = obj
-                    break
-                last_err = f"Malformed JSON for {c_key}."
-                CIRCUIT_BREAKER.record_failure(last_err)
+                    return obj, ""
+                err_msg = f"Malformed JSON for {c_key}."
+                CIRCUIT_BREAKER.record_failure(err_msg)
             except Exception as exc:
-                last_err = f"{c_key} attempt {attempt + 1} failed: {type(exc).__name__}: {exc}"
+                err_msg = f"{c_key} attempt {attempt + 1} failed: {type(exc).__name__}: {exc}"
                 CIRCUIT_BREAKER.record_failure(type(exc).__name__)
                 if not CIRCUIT_BREAKER.allow_request():
-                    aborted = True
                     break
-        if parsed_c is None:
-            aborted = True
-            break
-        try:
-            gsid = parsed_c.get("gap_sentence_id")
-            if gsid is not None:
-                gid_int = int(str(gsid).strip().upper().lstrip("S"))
-                if 1 <= gid_int <= len(sentences):
-                    used_gap_sids.append(gid_int)
-        except (ValueError, TypeError):
-            pass
-        crit_results[c_key] = parsed_c
+        return None, err_msg
+
+    # Phase 8.10: Execute all 4 independent per-criterion Ollama calls concurrently
+    with ThreadPoolExecutor(max_workers=len(CRITERION_KEYS)) as pool:
+        futures = {c_key: pool.submit(_run_one_criterion, c_key) for c_key in CRITERION_KEYS}
+        for c_key in CRITERION_KEYS:
+            parsed_c, err_msg = futures[c_key].result()
+            if parsed_c is None:
+                aborted = True
+                if err_msg:
+                    last_err = err_msg
+            else:
+                crit_results[c_key] = parsed_c
 
     if aborted or len(crit_results) < len(CRITERION_KEYS):
         return build_template_feedback(
