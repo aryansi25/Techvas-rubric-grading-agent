@@ -544,6 +544,105 @@ class TestIeltsAppV2(unittest.TestCase):
         self.assertTrue(chk["under_min_cap_applied"])
         self.assertEqual(chk["under_min_note"], UNDER_MIN_WARNING_NOTE)
 
+    def test_grammar_unavailable_notice_when_lt_off(self) -> None:
+        import app as app_mod
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            orig_db, orig_key = db.DB_PATH, db.LOCAL_KEY_PATH
+            db.DB_PATH = Path(tmpdir) / "lt_off.db"
+            db.LOCAL_KEY_PATH = Path(tmpdir) / ".lt_off.key"
+            db._FERNET_SINGLETON = None
+            try:
+                with patch.dict(os.environ, {"DISABLE_LANGUAGETOOL": "1"}):
+                    with TestClient(backend.app) as client:
+                        backend.STATE["model"] = self.model
+                        backend.STATE["checker"] = self.checker
+                        payload = {
+                            "task": 2,
+                            "prompt": "Governments should invest more in public transport.",
+                            "essay": (
+                                "The tabel shows rapid urban expansion across busy metropolitan cities and yesterday "
+                                "he go to work early without any clear public transport plan or sustainable electric rail "
+                                "investment for commuters across crowded metropolitan neighbourhoods every day."
+                            ),
+                        }
+                        r = client.post("/score", json=payload)
+                        self.assertEqual(r.status_code, 200)
+                        data = r.json()
+                        self.assertFalse(data["issues_report"]["grammar_available"])
+                        self.assertEqual(data["grammar_notice"], "Grammar checking unavailable (spelling only)")
+                        self.assertEqual(
+                            data["issues_report"]["grammar_notice"],
+                            "Grammar checking unavailable (spelling only)",
+                        )
+                        self.assertEqual(
+                            app_mod.get_grammar_notice(data),
+                            "Grammar checking unavailable (spelling only)",
+                        )
+            finally:
+                db.DB_PATH = orig_db
+                db.LOCAL_KEY_PATH = orig_key
+                db._FERNET_SINGLETON = None
+
+    def test_under_length_penalizes_only_task_criterion(self) -> None:
+        import json as _json
+
+        # Direct alignment check: capped overall 6.5 while raw CC/LR/GRA estimates stay high (7.5-8.0)
+        aligned = align_criterion_bands([5.5, 8.0, 7.5, 8.0], 6.5, under_min_penalize_task=True)
+        self.assertEqual(aligned[0], 5.5)
+        self.assertTrue(all(b >= 6.5 for b in aligned[1:]))
+        self.assertTrue(all(5.5 <= b <= 7.5 for b in aligned))
+        self.assertEqual(round((sum(aligned) / 4.0) * 2.0) / 2.0, 6.5)
+
+        # End-to-end generate_feedback check on under-length essay capped from 8.0 to 6.5
+        essay = (
+            "Public transport reduces emissions and congestion in modern cities.\n\n"
+            "Moreover, underground metro networks move commuters efficiently during peak hours. "
+            "Furthermore, affordable transit supports university students and elderly citizens."
+        )
+        prompt = "Governments should invest more in public transport than building new roads."
+        chk = check_essay(
+            essay,
+            prompt,
+            2,
+            6.5,
+            checker=self.checker,
+            raw_predicted_band=6.5,
+            raw_uncapped_band=8.0,
+            under_min_cap_applied=True,
+        )
+        tr_json = _json.dumps(
+            {
+                "band": 5.5,
+                "strength_sentence_id": 1,
+                "gap_sentence_id": 2,
+                "fix": "Expand the response to at least 250 words with specific city examples.",
+                "next_step": 'Expand supporting arguments around "Public transport reduces emissions and congestion in modern cities."',
+            }
+        )
+        other_json = _json.dumps(
+            {
+                "band": 7.5,
+                "strength_sentence_id": 2,
+                "gap_sentence_id": None,
+                "fix": "Maintain clear transitions across body paragraphs.",
+                "next_step": 'Tighten vocabulary around "underground metro networks move commuters efficiently".',
+            }
+        )
+        with patch("feedback._call_ollama_once", side_effect=[tr_json, other_json, other_json, other_json]):
+            fb = generate_feedback(essay, prompt, 2, 6.5, chk)
+
+        bands = [fb["criteria"][k]["band"] for k in (
+            "task_criterion",
+            "coherence_and_cohesion",
+            "lexical_resource",
+            "grammatical_range_and_accuracy",
+        )]
+        self.assertLess(bands[0], 6.5)
+        self.assertTrue(all(b >= 6.5 for b in bands[1:]))
+        self.assertTrue(all(5.5 <= b <= 7.5 for b in bands))
+        self.assertEqual(round((sum(bands) / 4.0) * 2.0) / 2.0, 6.5)
+
 
 if __name__ == "__main__":
     unittest.main()
