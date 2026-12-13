@@ -158,6 +158,16 @@ def init_db(db_path: Path | None = None) -> None:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS issues_cache (
+                    essay_hash TEXT PRIMARY KEY,
+                    detector TEXT NOT NULL,
+                    payload_ciphertext TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
     cleanup_old_records(db_path=db_path)
 
 
@@ -187,6 +197,37 @@ def save_cached_embedding(essay: str, task: int, vec: np.ndarray, db_path: Path 
                 VALUES (?, ?, ?, ?)
                 """,
                 (key, int(len(arr)), arr.tobytes(), now),
+            )
+
+
+def get_cached_issues(essay: str, db_path: Path | None = None) -> dict[str, Any] | None:
+    key = sha256_text(essay)
+    with closing(_connect(db_path)) as conn:
+        row = conn.execute(
+            "SELECT payload_ciphertext FROM issues_cache WHERE essay_hash = ?",
+            (key,),
+        ).fetchone()
+    if not row or not row[0]:
+        return None
+    try:
+        return json.loads(decrypt_text(row[0]))
+    except json.JSONDecodeError:
+        return None
+
+
+def save_cached_issues(essay: str, payload: dict[str, Any], db_path: Path | None = None) -> None:
+    key = sha256_text(essay)
+    now = datetime.now(timezone.utc).isoformat()
+    cipher = encrypt_text(json.dumps(payload, ensure_ascii=False))
+    detector = str(payload.get("detector", "unknown"))
+    with closing(_connect(db_path)) as conn:
+        with conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO issues_cache (essay_hash, detector, payload_ciphertext, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (key, detector, cipher, now),
             )
 
 

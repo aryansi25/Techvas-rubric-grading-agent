@@ -17,13 +17,16 @@ from db import (
     compute_cache_key,
     get_cached_embedding,
     get_cached_feedback,
+    get_cached_issues,
     get_cached_score,
     get_history as db_get_history,
     init_db,
     save_cached_embedding,
+    save_cached_issues,
     save_feedback_record,
     save_score_record,
 )
+from error_detector import detect_errors, render_highlighted_essay_html
 from feedback import generate_feedback
 from model import (
     MODEL_PATH,
@@ -89,6 +92,10 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
     cached_score = get_cached_score(input_hash, model_version)
     if cached_score is not None:
         c_checks = cached_score["checks"]
+        issues_report = get_cached_issues(essay)
+        if issues_report is None:
+            issues_report = detect_errors(essay, prompt)
+            save_cached_issues(essay, issues_report)
         return {
             "id": cached_score["id"],
             "cached": True,
@@ -102,6 +109,7 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
             "confidence": cached_score["confidence"],
             "flags": cached_score["flags"],
             "checks": c_checks,
+            "issues_report": issues_report,
             "model_version": model_version,
             "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
         }
@@ -122,6 +130,10 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
     check_res = check_essay(
         essay, prompt, task, overall, checker=checker, raw_predicted_band=float(raw_pred)
     )
+    issues_report = get_cached_issues(essay)
+    if issues_report is None:
+        issues_report = detect_errors(essay, prompt)
+        save_cached_issues(essay, issues_report)
     rec_id = save_score_record(
         input_hash=input_hash,
         task=task,
@@ -146,6 +158,7 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
         "confidence": check_res["confidence"],
         "flags": check_res["flags"],
         "checks": check_res,
+        "issues_report": issues_report,
         "model_version": model_version,
         "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
     }
@@ -365,6 +378,38 @@ def main() -> None:
                 st.success("No length, off-topic, or punctuation flags triggered.")
 
             st.caption(score_data.get("disclaimer", ""))
+
+            issues_rep = score_data.get("issues_report")
+            if issues_rep:
+                st.divider()
+                st.subheader("Detected Language Issues (en-GB)")
+                rates = issues_rep.get("rates_per_100_words", {})
+                ic1, ic2, ic3, ic4, ic5 = st.columns(5)
+                ic1.metric("Issues / 100w", f"{issues_rep.get('issues_per_100_words', 0.0):.2f}")
+                ic2.metric("Grammar / 100w", f"{rates.get('grammar', 0.0):.2f}" if issues_rep.get("grammar_available") else "N/A")
+                ic3.metric("Spelling / 100w", f"{rates.get('spelling', 0.0):.2f}")
+                ic4.metric("Punctuation / 100w", f"{rates.get('punctuation', 0.0):.2f}")
+                ic5.metric("Style / 100w", f"{rates.get('style', 0.0):.2f}")
+                if not issues_rep.get("grammar_available"):
+                    st.info("Grammar detection unavailable (Java/LanguageTool not running); showing UK-whitelisted spelling fallback.")
+                issues_list = issues_rep.get("issues", [])
+                st.markdown(render_highlighted_essay_html(essay, issues_list), unsafe_allow_html=True)
+                if issues_list:
+                    tbl = [
+                        {
+                            "Sentence": int(it["sentence_index"]) + 1,
+                            "Offsets": f"{it['char_start']}-{it['char_end']}",
+                            "Error": it["error_text"],
+                            "Category": it["category"],
+                            "Suggested Fix": it.get("suggested_fix") or "-",
+                            "Rule / Note": it.get("message") or it.get("rule_id", ""),
+                        }
+                        for it in issues_list
+                    ]
+                    st.dataframe(pd.DataFrame(tbl), use_container_width=True, hide_index=True)
+                else:
+                    st.success("No grammar, spelling, punctuation, or style issues flagged by the detector.")
+
             st.divider()
 
             with st.spinner("Generating criterion-level feedback..."):

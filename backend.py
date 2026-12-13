@@ -19,16 +19,19 @@ from db import (
     compute_cache_key,
     get_cached_embedding,
     get_cached_feedback,
+    get_cached_issues,
     get_cached_score,
     get_feedback_job,
     get_history,
     init_db,
     save_cached_embedding,
+    save_cached_issues,
     save_feedback_record,
     save_score_record,
     create_feedback_job,
     update_feedback_job,
 )
+from error_detector import detect_errors
 from feedback import CIRCUIT_BREAKER, generate_feedback, is_ollama_available
 from model import (
     MODEL_PATH,
@@ -89,6 +92,15 @@ def _get_loaded_model() -> dict[str, Any]:
     return STATE["model"]
 
 
+def _get_or_detect_issues(essay: str, prompt: str) -> dict[str, Any]:
+    cached = get_cached_issues(essay)
+    if cached is not None:
+        return cached
+    report = detect_errors(essay, prompt)
+    save_cached_issues(essay, report)
+    return report
+
+
 def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
     model = _get_loaded_model()
     model_version = str(model.get("model_version", "unknown"))
@@ -97,6 +109,7 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
     cached_score = get_cached_score(input_hash, model_version)
     if cached_score is not None:
         c_checks = cached_score["checks"]
+        issues_report = _get_or_detect_issues(req.essay, req.prompt)
         return {
             "id": cached_score["id"],
             "cached": True,
@@ -110,6 +123,7 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
             "confidence": cached_score["confidence"],
             "flags": cached_score["flags"],
             "checks": c_checks,
+            "issues_report": issues_report,
             "model_version": model_version,
             "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
         }
@@ -128,6 +142,7 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
         model, [req.essay], [req.prompt], [req.task], X_emb_precomputed=emb_pre, apply_calibration=True
     )[0]
     overall = float(round_to_half_band(raw_pred))
+    issues_report = _get_or_detect_issues(req.essay, req.prompt)
     check_res = check_essay(
         req.essay,
         req.prompt,
@@ -160,6 +175,7 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
         "confidence": check_res["confidence"],
         "flags": check_res["flags"],
         "checks": check_res,
+        "issues_report": issues_report,
         "model_version": model_version,
         "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
     }
