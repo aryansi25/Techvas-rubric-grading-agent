@@ -77,3 +77,18 @@
 - **Phase 4 (`605ebac`):** Implemented stratified split-conformal 80% intervals and bucket-accuracy confidence in `checks.py`, `backend.py`, and `app.py`.
 - **Phase 5 (`90b6c30`):** Refactored `feedback.py` for deterministic `FACTS`, 4 criterion calls, sentence-ID quotes, largest-remainder half-bands, contradiction filter, and 20-essay `spot_check_feedback.py` audit.
 - **Phase 6:** Added 4 new tests in `tests/test_smoke.py` (`10/10` passing), consolidated `metrics_v3.json`, `UPGRADE_NOTES_V3.md`, and updated the technical dossier.
+
+---
+
+## 6. Phase 7 Verification Audit (Confirmation Seeds `[7, 13, 99]`)
+
+- **7.1 Leakage Audit (`30eb9ef`):** Fixed `model.py:692-704` (`oof_stack` & `oof_cal` outer-fold leakage), noted outer-fold isotonic leakage in `experiments.py:apply_oof_isotonic_fold`, and fixed disjoint conformal evaluation in `checks.py`. On `[42, 101, 2026]`: `v2` moved `0.6412/0.5641` -> `0.6425/0.5611`, `v3` moved `0.6002/0.6384` (and leaky `model.py` `0.6075/0.6292`) -> `0.5942/0.6365`.
+- **7.2 Fresh Confirmation (`21ab5fe`, headline estimate):** Original `[42, 101, 2026]` CV is optimistic from selection. On 3 new `StratifiedGroupKFold(5)` seeds `[7, 13, 99]` (`n = 1,265`, strictly nested inner-OOF):
+  - **`v3_lm_3enc_stack_iso`:** `MAE = 0.5888 ± 0.0005`, `Within ±0.5 = 67.59% ± 0.48%`, `QWK = 0.6470 ± 0.0010` (`T1 = 0.6275 / 0.5015`, `T2 = 0.5582 / 0.6968`, `Low <=5 = 0.9659`, `Mid = 0.5081`, `High >=8 = 0.7370`).
+  - **Paired vs `v2` (`0.6377 / 64.48% / 0.5698`):** `dMAE = +0.0489` (**95% CI `[0.0317, 0.0672]`**), `dQWK = +0.0772` (**95% CI `[0.0593, 0.0946]`**).
+- **7.3 Disjoint Conformal Calibration (`f169451`):** Exact half-band conformal score moved disjoint confirmation coverage from `89.59%` (`mean_width = 1.98`, `median = 2.00`) down to **`81.61%`** (`mean_width = 1.528`, `median = 1.50`), and production 5-fold `verified_5fold_coverage = 80.08%` (`mean_width = 1.519`). **Caveat:** conditional coverage by *true* band drops to `33.3%–53.3%` in extreme tails (`<=5.0` and `>=8.5`).
+- **7.4 Tail Diagnostics (`aa12931`):** Signed error `pred - true` is `+0.81` to `+1.58` at `<=5.0` and `-0.47` to `-1.34` at `>=8.5`. Binary `>=8` AUC = `0.902` (`P=0.778`, `R=0.524`; Task 1 only `R=0.114`); `<=5` AUC = `0.843` (`P=0.673`, `R=0.281`).
+- **7.5 Real v1 vs UK-Whitelist Spelling (`a1e369e`):** Significant in 50/50 baseline (`dMAE = +0.0050 [0.0009, 0.0089]` on `[7,13,99]`; `+0.0066 [0.0025, 0.0108]` on `[42,101,2026]`), but in `v3` (`+0.0036 [-0.0011, 0.0083]`) the CI crosses 0.
+- **7.6 Production Artifact (`b2942c4`):** Retrained on all `1,265` essays (`397` prompts) with confirmation CV recorded in provenance.
+- **7.7 Latency & RAM (`d7863e1`):** Startup load `5.58s` (`2,097.0 MB` RSS, peak `2,373.4 MB`); `/score` cold `p50=0.721s / p95=1.059s`, warm `p50=8.77ms / p95=9.70ms`; `/feedback` cold (4 `qwen2.5:7b` calls) `p50=10.28s / p95=12.70s` (`<= 60s`), warm `p50=11.51ms / p95=13.90ms`.
+- **7.8 Blind Human Review (`90b0666`):** Generated `feedback_review.csv` (`80` rows across 20 essays, blank 0/1 label columns), `feedback_review_essays.md`, and `summarize_feedback_review.py`.
