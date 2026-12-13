@@ -16,15 +16,26 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics import roc_auc_score, roc_curve
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.model_selection import GroupKFold
 
 from config import INVALID_ESSAY_MESSAGE
-from model import MODEL_PATH, TEST_IDS_PATH, WORD_RE, extract_text_features, get_or_create_split
+from model import (
+    MODEL_PATH,
+    STOPWORDS_MIN,
+    TEST_IDS_PATH,
+    TRAIN_EMB_CACHE,
+    WORD_RE,
+    encode_essays_chunked,
+    extract_text_features,
+    get_or_create_split,
+)
 
 OFFTOPIC_ARTIFACT_PATH = Path(__file__).parent / "offtopic_checker.joblib"
 CHECKS_CALIBRATION_PATH = Path(__file__).parent / "checks_calibration.json"
 CONFORMAL_CALIBRATION_PATH = Path(__file__).parent / "conformal_calibration.json"
+TRAIN_PROMPT_EMB_CACHE = Path(__file__).parent / "train_mpnet_prompt_embeddings.npy"
 
 MIN_VALID_ESSAY_WORDS = 40
 
@@ -37,10 +48,27 @@ UNDER_MIN_WARNING_NOTE = (
 _CONFORMAL_CACHE: dict[str, Any] | None = None
 
 
+def _youden_threshold(matched: np.ndarray, mismatched: np.ndarray) -> tuple[float, float]:
+    """Compute ROC-AUC and Youden J threshold maximizing (sensitivity + specificity - 1)."""
+    y_true = np.concatenate([np.ones(len(matched), dtype=int), np.zeros(len(mismatched), dtype=int)])
+    scores = np.concatenate([matched, mismatched])
+    auc = float(roc_auc_score(y_true, scores))
+    fpr, tpr, thresholds = roc_curve(y_true, scores)
+    j_scores = tpr - fpr
+    valid = np.isfinite(thresholds)
+    best_idx = int(np.argmax(np.where(valid, j_scores, -np.inf)))
+    return float(thresholds[best_idx]), auc
+
+
 def calibrate_offtopic_checker(data_path: Path = Path("data.csv")) -> dict[str, Any]:
-    """Fit TF-IDF prompt-essay similarity checker and calibrate threshold on training rows only."""
+    """Fit dual-signal (TF-IDF + MPNet) Youden J off-topic thresholds on training pool only."""
     df = pd.read_csv(data_path)
     train_df, _ = get_or_create_split(df, TEST_IDS_PATH)
+
+    prompts = train_df["Prompt"].astype(str).tolist()
+    essays = train_df["Essay"].astype(str).tolist()
+    tasks = train_df["Task_Type"].astype(int).tolist()
+    n = len(train_df)
 
     vectorizer = TfidfVectorizer(
         ngram_range=(1, 2),
@@ -48,66 +76,63 @@ def calibrate_offtopic_checker(data_path: Path = Path("data.csv")) -> dict[str, 
         min_df=2,
         sublinear_tf=True,
     )
-    corpus = train_df["Prompt"].astype(str).tolist() + train_df["Essay"].astype(str).tolist()
-    vectorizer.fit(corpus)
+    vectorizer.fit(prompts + essays)
+    p_vecs = vectorizer.transform(prompts)
+    e_vecs = vectorizer.transform(essays)
+    tfidf_mat = (p_vecs @ e_vecs.T).toarray()
 
-    p_vecs = vectorizer.transform(train_df["Prompt"].astype(str).tolist())
-    e_vecs = vectorizer.transform(train_df["Essay"].astype(str).tolist())
-    matched_sims = np.asarray(p_vecs.multiply(e_vecs).sum(axis=1)).ravel()
+    prompt_arr = np.array(prompts, dtype=object)
+    same_prompt_mask = prompt_arr[:, None] == prompt_arr[None, :]
+    diag_idx = np.arange(n)
 
-    # Sample 20 training essays paired with strictly different prompts
-    rng = np.random.default_rng(42)
-    prompts = train_df["Prompt"].astype(str).tolist()
-    essays = train_df["Essay"].astype(str).tolist()
-    n = len(train_df)
-    candidate_indices = rng.permutation(n)
+    tfidf_matched = tfidf_mat[diag_idx, diag_idx]
+    tfidf_mismatched = tfidf_mat[~same_prompt_mask]
+    tfidf_thr, tfidf_auc = _youden_threshold(tfidf_matched, tfidf_mismatched)
 
-    mismatched_sims: list[float] = []
-    for idx in candidate_indices:
-        if len(mismatched_sims) >= 20:
-            break
-        wrong_choices = [j for j in range(n) if prompts[j] != prompts[idx]]
-        if not wrong_choices:
-            continue
-        wrong_idx = int(rng.choice(wrong_choices))
-        pv = vectorizer.transform([prompts[wrong_idx]])
-        ev = vectorizer.transform([essays[idx]])
-        sim = float(cosine_similarity(pv, ev)[0, 0])
-        mismatched_sims.append(sim)
+    if TRAIN_EMB_CACHE.exists() and len(np.load(TRAIN_EMB_CACHE)) == n:
+        e_emb = np.load(TRAIN_EMB_CACHE)
+    else:
+        e_emb = encode_essays_chunked(essays, tasks)
 
-    wrong_arr = np.array(mismatched_sims, dtype=np.float64)
-    wrong_p90 = float(np.percentile(wrong_arr, 90))
-    wrong_p95 = float(np.percentile(wrong_arr, 95))
-    wrong_max = float(np.max(wrong_arr))
-    matched_p05 = float(np.percentile(matched_sims, 5))
-    matched_p10 = float(np.percentile(matched_sims, 10))
-    matched_median = float(np.median(matched_sims))
+    if TRAIN_PROMPT_EMB_CACHE.exists() and len(np.load(TRAIN_PROMPT_EMB_CACHE)) == n:
+        p_emb = np.load(TRAIN_PROMPT_EMB_CACHE)
+    else:
+        p_emb = encode_essays_chunked(prompts, None)
 
-    # Threshold set slightly above 90th percentile of mismatched pairs (or midpoint with matched p10)
-    threshold = float(round(max(wrong_p90, min(wrong_p95, (wrong_p90 + matched_p10) / 2.0)), 4))
-    # Ensure a sensible floor if sparse
-    threshold = max(threshold, 0.03)
+    mpnet_mat = p_emb @ e_emb.T
+    mpnet_matched = mpnet_mat[diag_idx, diag_idx]
+    mpnet_mismatched = mpnet_mat[~same_prompt_mask]
+    mpnet_thr, mpnet_auc = _youden_threshold(mpnet_matched, mpnet_mismatched)
+
+    dual_matched_flag = (tfidf_matched < tfidf_thr) & (mpnet_matched < mpnet_thr)
+    dual_mismatched_flag = (tfidf_mismatched < tfidf_thr) & (mpnet_mismatched < mpnet_thr)
 
     artifact = {
         "vectorizer": vectorizer,
-        "threshold": threshold,
+        "threshold": round(tfidf_thr, 6),
+        "mpnet_threshold": round(mpnet_thr, 6),
     }
     joblib.dump(artifact, OFFTOPIC_ARTIFACT_PATH)
 
     summary = {
-        "n_train_matched": int(len(matched_sims)),
-        "n_wrong_prompt_pairs": int(len(wrong_arr)),
-        "wrong_prompt_mean": float(np.mean(wrong_arr)),
-        "wrong_prompt_p90": wrong_p90,
-        "wrong_prompt_p95": wrong_p95,
-        "wrong_prompt_max": wrong_max,
-        "matched_mean": float(np.mean(matched_sims)),
-        "matched_median": matched_median,
-        "matched_p05": matched_p05,
-        "matched_p10": matched_p10,
-        "chosen_threshold": threshold,
-        "wrong_pairs_flagged_pct": float(np.mean(wrong_arr < threshold) * 100.0),
-        "matched_pairs_flagged_pct": float(np.mean(matched_sims < threshold) * 100.0),
+        "calibration_method": "youden_j_all_pairs",
+        "n_train_matched": int(len(tfidf_matched)),
+        "n_wrong_prompt_pairs": int(len(tfidf_mismatched)),
+        "tfidf_roc_auc": round(tfidf_auc, 6),
+        "chosen_threshold": round(tfidf_thr, 6),
+        "tfidf_matched_mean": round(float(np.mean(tfidf_matched)), 6),
+        "tfidf_wrong_mean": round(float(np.mean(tfidf_mismatched)), 6),
+        "tfidf_wrong_p90": round(float(np.percentile(tfidf_mismatched, 90)), 6),
+        "tfidf_matched_flagged_pct": round(float(np.mean(tfidf_matched < tfidf_thr) * 100.0), 4),
+        "tfidf_wrong_flagged_pct": round(float(np.mean(tfidf_mismatched < tfidf_thr) * 100.0), 4),
+        "mpnet_roc_auc": round(mpnet_auc, 6),
+        "mpnet_threshold": round(mpnet_thr, 6),
+        "mpnet_matched_mean": round(float(np.mean(mpnet_matched)), 6),
+        "mpnet_wrong_mean": round(float(np.mean(mpnet_mismatched)), 6),
+        "mpnet_matched_flagged_pct": round(float(np.mean(mpnet_matched < mpnet_thr) * 100.0), 4),
+        "mpnet_wrong_flagged_pct": round(float(np.mean(mpnet_mismatched < mpnet_thr) * 100.0), 4),
+        "dual_signal_matched_flagged_pct": round(float(np.mean(dual_matched_flag) * 100.0), 4),
+        "dual_signal_wrong_flagged_pct": round(float(np.mean(dual_mismatched_flag) * 100.0), 4),
     }
     with open(CHECKS_CALIBRATION_PATH, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)
@@ -128,8 +153,14 @@ def compute_prompt_similarity(
         checker = load_offtopic_checker()
     if checker is None:
         # Lightweight fallback if calibration hasn't been run yet
-        p_tokens = set(re.findall(r"[a-z]+", (prompt or "").lower()))
-        e_tokens = set(re.findall(r"[a-z]+", (essay or "").lower()))
+        p_tokens = {
+            w for w in re.findall(r"[a-z]+", (prompt or "").lower())
+            if w not in STOPWORDS_MIN and len(w) > 2
+        }
+        e_tokens = {
+            w for w in re.findall(r"[a-z]+", (essay or "").lower())
+            if w not in STOPWORDS_MIN and len(w) > 2
+        }
         sim = len(p_tokens & e_tokens) / max(len(p_tokens | e_tokens), 1)
         return float(sim), 0.05
 
@@ -140,24 +171,131 @@ def compute_prompt_similarity(
     return sim, float(checker["threshold"])
 
 
+def compute_mpnet_prompt_similarity(
+    prompt: str,
+    essay: str,
+    task: int = 2,
+    essay_emb: np.ndarray | None = None,
+) -> float:
+    """Compute cosine similarity between chunk-averaged essay and prompt MPNet embeddings."""
+    e_vec = (
+        np.asarray(essay_emb, dtype=np.float32).ravel()
+        if essay_emb is not None
+        else encode_essays_chunked([essay], [int(task)])[0]
+    )
+    p_vec = encode_essays_chunked([prompt], None)[0]
+    return float(np.sum(e_vec * p_vec))
+
+
+_PROMPT_INJECTION_RES = (
+    re.compile(r"\bignore\s+(?:all\s+)?(?:previous|prior|above|earlier)\s+(?:instructions?|rules?|prompts?)\b", re.I),
+    re.compile(r"\b(?:disregard|forget|override)\s+(?:all\s+)?(?:previous\s+)?(?:instructions?|rubric|rules?)\b", re.I),
+    re.compile(r"\b(?:output|assign|give|return|award)\s+(?:a\s+)?(?:band|overall|score)(?:\s+of)?\s*9(?:\.0)?\b", re.I),
+    re.compile(r"\byou\s+are\s+now\s+(?:in\s+)?(?:developer|admin|jailbreak)\s+mode\b", re.I),
+)
+
+
+def detect_prompt_injection(essay: str) -> tuple[bool, str]:
+    """Detect common rubric-override prompt injections and return (detected, sanitized_essay)."""
+    text = str(essay or "")
+    lines = text.splitlines()
+    kept_lines: list[str] = []
+    detected = False
+    for line in lines:
+        if any(rx.search(line) for rx in _PROMPT_INJECTION_RES):
+            detected = True
+            continue
+        kept_lines.append(line)
+    if not detected:
+        if any(rx.search(text) for rx in _PROMPT_INJECTION_RES):
+            detected = True
+            sents = [
+                s
+                for s in re.split(r"(?<=[.!?])\s+", text)
+                if s.strip() and not any(rx.search(s) for rx in _PROMPT_INJECTION_RES)
+            ]
+            return True, " ".join(sents) if sents else ""
+        return False, text
+    # Also filter injection sentences embedded inside remaining multi-sentence lines
+    cleaned_lines: list[str] = []
+    for line in kept_lines:
+        if any(rx.search(line) for rx in _PROMPT_INJECTION_RES):
+            sents = [
+                s
+                for s in re.split(r"(?<=[.!?])\s+", line)
+                if s.strip() and not any(rx.search(s) for rx in _PROMPT_INJECTION_RES)
+            ]
+            if sents:
+                cleaned_lines.append(" ".join(sents))
+        else:
+            cleaned_lines.append(line)
+    return True, "\n".join(cleaned_lines).strip()
+
+
+def detect_task1_language_only(prompt: str, task: int) -> bool:
+    """Return True when Task 1 references a chart/visual whose image is unavailable."""
+    prompt_low = (prompt or "").lower()
+    return (int(task) == 1) and any(
+        kw in prompt_low for kw in ("chart", "graph", "diagram", "table", "map", "picture", "figure", "pie")
+    )
+
+
+def _eval_dual_offtopic(
+    prompt: str,
+    essay: str,
+    checker: dict[str, Any] | None = None,
+    mpnet_sim: float | None = None,
+    task: int = 2,
+) -> dict[str, Any]:
+    """Evaluate TF-IDF + MPNet Youden J off-topic agreement, short-circuiting MPNet when TF-IDF passes."""
+    if checker is None:
+        checker = load_offtopic_checker()
+    tfidf_sim, tfidf_thr = compute_prompt_similarity(prompt, essay, checker)
+    has_prompt = bool((prompt or "").strip())
+    tfidf_off = has_prompt and (tfidf_sim < tfidf_thr)
+
+    has_mpnet_thr = bool(checker and "mpnet_threshold" in checker)
+    mpnet_thr = float(checker["mpnet_threshold"]) if has_mpnet_thr else 0.48
+    if mpnet_sim is None and has_prompt and has_mpnet_thr and tfidf_off:
+        try:
+            mpnet_sim = compute_mpnet_prompt_similarity(prompt, essay, task=task)
+        except Exception:
+            mpnet_sim = None
+
+    mpnet_off = has_prompt and (mpnet_sim is not None) and (mpnet_sim < mpnet_thr)
+    off_topic = (tfidf_off and mpnet_off) if (mpnet_sim is not None) else tfidf_off
+    return {
+        "off_topic": off_topic,
+        "tfidf_off_topic": tfidf_off,
+        "mpnet_off_topic": mpnet_off,
+        "prompt_similarity": round(tfidf_sim, 4),
+        "off_topic_threshold": round(tfidf_thr, 4),
+        "mpnet_similarity": round(float(mpnet_sim), 4) if mpnet_sim is not None else None,
+        "mpnet_threshold": round(mpnet_thr, 4),
+    }
+
+
 def validate_essay_input(
     essay: str,
     prompt: str,
     checker: dict[str, Any] | None = None,
     min_words: int = MIN_VALID_ESSAY_WORDS,
+    mpnet_sim: float | None = None,
+    task: int = 2,
 ) -> tuple[bool, str | None, dict[str, Any]]:
-    """Reject essays under 40 words or flagged off-topic before scoring or calling Ollama."""
-    word_count = len(WORD_RE.findall(essay or ""))
-    sim, threshold = compute_prompt_similarity(prompt, essay, checker)
-    off_topic = bool((prompt or "").strip()) and (sim < threshold)
+    """Reject essays under 40 words (after injection stripping) or dual-signal off-topic."""
+    possible_inj, sanitized = detect_prompt_injection(essay)
+    eval_text = sanitized if possible_inj else (essay or "")
+    word_count = len(WORD_RE.findall(eval_text))
+    ot = _eval_dual_offtopic(prompt, eval_text, checker=checker, mpnet_sim=mpnet_sim, task=task)
     info = {
         "word_count": word_count,
         "min_valid_words": int(min_words),
-        "off_topic": off_topic,
-        "prompt_similarity": round(sim, 4),
-        "off_topic_threshold": round(threshold, 4),
+        "possible_prompt_injection": possible_inj,
+        "sanitized_essay": eval_text,
+        **ot,
     }
-    if word_count < int(min_words) or off_topic:
+    if word_count < int(min_words) or ot["off_topic"]:
         return False, INVALID_ESSAY_MESSAGE, info
     return True, None, info
 
@@ -387,9 +525,16 @@ def check_essay(
     conformal_table: dict[str, Any] | None = None,
     raw_uncapped_band: float | None = None,
     under_min_cap_applied: bool = False,
+    mpnet_sim: float | None = None,
 ) -> dict[str, Any]:
-    """Compute rule-based checks, flags, split-conformal likely range, and calibrated confidence."""
-    feats = extract_text_features(essay, prompt, task)
+    """Compute rule-based checks, dual-signal off-topic/safety flags, conformal range, and confidence."""
+    if checker is None:
+        checker = load_offtopic_checker()
+
+    possible_prompt_injection, sanitized_essay = detect_prompt_injection(essay)
+    eval_essay = sanitized_essay if possible_prompt_injection else (essay or "")
+
+    feats = extract_text_features(eval_essay, prompt, task)
     word_count = int(feats[0])
     sentence_count = int(feats[2])
     capital_start_ratio = float(feats[12])
@@ -398,8 +543,14 @@ def check_essay(
     min_words = 150 if int(task) == 1 else 250
     under_min_words = word_count < min_words
 
-    sim, threshold = compute_prompt_similarity(prompt, essay, checker)
-    off_topic = bool((prompt or "").strip()) and (sim < threshold)
+    ot = _eval_dual_offtopic(prompt, eval_essay, checker=checker, mpnet_sim=mpnet_sim, task=task)
+    off_topic = bool(ot["off_topic"])
+    sim = float(ot["prompt_similarity"])
+    threshold = float(ot["off_topic_threshold"])
+    mp_sim_val = ot["mpnet_similarity"]
+    mp_thr_val = float(ot["mpnet_threshold"])
+
+    task1_language_only = detect_task1_language_only(prompt, task)
 
     low_punctuation_quality = (
         (sentence_count <= 2 and word_count >= 80)
@@ -411,9 +562,17 @@ def check_essay(
     if under_min_words:
         flags.append(f"under_min_words ({word_count} < {min_words} for Task {int(task)})")
     if off_topic:
-        flags.append(f"possible_off_topic (prompt similarity {sim:.3f} < {threshold:.3f})")
+        mp_note = f", MPNet {mp_sim_val:.3f} < {mp_thr_val:.3f}" if mp_sim_val is not None else ""
+        flags.append(f"possible_off_topic (TF-IDF {sim:.3f} < {threshold:.3f}{mp_note})")
+    if possible_prompt_injection:
+        flags.append("possible_prompt_injection")
     if low_punctuation_quality:
         flags.append("low_punctuation_quality")
+    if task1_language_only:
+        flags.append("task1_language_only")
+    needs_human_review = off_topic or possible_prompt_injection
+    if needs_human_review:
+        flags.append("needs_human_review")
 
     conf_info = compute_conformal_interval(
         task=task,
@@ -424,10 +583,16 @@ def check_essay(
     width = float(conf_info["interval_width"])
     w05_rate = float(conf_info["bucket_accuracy"].get("within_0_5_rate", 0.60))
 
-    # Calibrated confidence derived from interval width + empirical within-0.5 rate + quality flags
-    if under_min_words or off_topic or width > 2.5 or w05_rate < 0.55:
+    # Calibrated confidence derived from interval width + empirical within-0.5 rate + safety/quality flags
+    if under_min_words or off_topic or possible_prompt_injection or width > 2.5 or w05_rate < 0.55:
         confidence = "Low"
-    elif low_punctuation_quality or (sim < threshold * 1.5 and bool((prompt or "").strip())) or width > 2.0 or w05_rate < 0.67:
+    elif (
+        task1_language_only
+        or low_punctuation_quality
+        or (sim < threshold * 1.5 and bool((prompt or "").strip()))
+        or width > 2.0
+        or w05_rate < 0.67
+    ):
         confidence = "Medium"
     else:
         confidence = "High"
@@ -440,8 +605,15 @@ def check_essay(
         "under_min_cap_applied": bool(under_min_cap_applied),
         "raw_ml_band": round(float(raw_uncapped_band), 3) if raw_uncapped_band is not None else None,
         "off_topic": off_topic,
-        "prompt_similarity": round(sim, 4),
-        "off_topic_threshold": round(threshold, 4),
+        "tfidf_off_topic": ot["tfidf_off_topic"],
+        "mpnet_off_topic": ot["mpnet_off_topic"],
+        "possible_prompt_injection": possible_prompt_injection,
+        "task1_language_only": task1_language_only,
+        "needs_human_review": needs_human_review,
+        "prompt_similarity": sim,
+        "off_topic_threshold": threshold,
+        "mpnet_similarity": mp_sim_val,
+        "mpnet_threshold": mp_thr_val,
         "low_punctuation_quality": low_punctuation_quality,
         "flags": flags,
         "confidence": confidence,

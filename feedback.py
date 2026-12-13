@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 
+from checks import detect_prompt_injection, detect_task1_language_only
 from config import INVALID_ESSAY_MESSAGE, show_language_issues, show_next_steps
 from model import (
     DISCOURSE_MARKERS,
@@ -775,6 +776,10 @@ def build_essay_facts(
             "word_count": word_count,
             "min_words": min_words,
             "under_min_words": bool(checks.get("under_min_words", word_count < min_words)),
+            "possible_prompt_injection": bool(checks.get("possible_prompt_injection", False)),
+            "task1_language_only": bool(
+                checks.get("task1_language_only", detect_task1_language_only(prompt, task))
+            ),
             "has_verified_gap": bool(
                 checks.get("under_min_words")
                 or checks.get("off_topic")
@@ -867,6 +872,13 @@ def build_criterion_facts_text(facts: dict[str, Any], criterion_key: str) -> str
     ev = facts["criterion_evidence"][criterion_key]
     cand = facts["criterion_candidates"][criterion_key]
     if criterion_key == "task_criterion":
+        extra_notes: list[str] = []
+        if ev.get("possible_prompt_injection"):
+            extra_notes.append("\n- security_note=prompt_injection_lines_stripped (evaluate genuine essay quality only)")
+        if ev.get("task1_language_only"):
+            extra_notes.append(
+                "\n- visual_prompt_note=no_chart_image_attached (assess language, overview, and coherence cues without inventing figures)"
+            )
         return (
             "FACTS (Task Achievement / Response ONLY):\n"
             f"- Task: Task {facts['task']} | word_count={ev['word_count']} (min={ev['min_words']}, under_min={ev['under_min_words']})\n"
@@ -875,6 +887,7 @@ def build_criterion_facts_text(facts: dict[str, Any], criterion_key: str) -> str
             f"- covered_prompt_terms={ev['covered_prompt_terms']}\n"
             f"- missing_prompt_terms={ev['missing_prompt_terms']}\n"
             f"- candidate_strength_sentences={cand['strength']} | candidate_gap_sentences={cand['gap']}"
+            f"{''.join(extra_notes)}"
         )
     if criterion_key == "coherence_and_cohesion":
         ltypes = "; ".join(f"{k}: {v}" for k, v in ev["linkers_by_type"].items()) or "none"
@@ -1164,7 +1177,9 @@ def generate_feedback(
     if dotenv_path.exists():
         load_dotenv(dotenv_path=dotenv_path, override=False)
 
-    if len(WORD_RE.findall(essay or "")) < 40 or bool((checks or {}).get("off_topic")):
+    has_inj, clean_essay = detect_prompt_injection(essay)
+    essay_for_llm = clean_essay if (has_inj and clean_essay.strip()) else (essay or "")
+    if len(WORD_RE.findall(essay_for_llm)) < 40 or bool((checks or {}).get("off_topic")):
         return {
             "source": "invalid_input_guard",
             "valid": False,
@@ -1186,13 +1201,13 @@ def generate_feedback(
 
     if not CIRCUIT_BREAKER.allow_request():
         return build_template_feedback(
-            essay, prompt, task, overall_band, checks,
+            essay_for_llm, prompt, task, overall_band, checks,
             reason="Ollama circuit breaker OPEN; routing directly to template fallback.",
             issues_report=issues_report,
         )
 
-    facts = build_essay_facts(essay, prompt, task, overall_band, checks, issues_report=issues_report)
-    template_ref = build_template_feedback(essay, prompt, task, overall_band, checks, issues_report=issues_report)
+    facts = build_essay_facts(essay_for_llm, prompt, task, overall_band, checks, issues_report=issues_report)
+    template_ref = build_template_feedback(essay_for_llm, prompt, task, overall_band, checks, issues_report=issues_report)
     sentences = facts["sentences"]
 
     crit_results: dict[str, dict[str, Any]] = {}
@@ -1207,7 +1222,7 @@ def generate_feedback(
         if not CIRCUIT_BREAKER.allow_request():
             return None, "Ollama circuit breaker OPEN."
         sys_p, usr_p = _build_criterion_messages(
-            essay,
+            essay_for_llm,
             prompt,
             task,
             overall_band,
@@ -1254,7 +1269,7 @@ def generate_feedback(
 
     if aborted or len(crit_results) < len(CRITERION_KEYS):
         return build_template_feedback(
-            essay, prompt, task, overall_band, checks,
+            essay_for_llm, prompt, task, overall_band, checks,
             reason=last_err or "Ollama unavailable.",
             issues_report=issues_report,
         )
@@ -1280,19 +1295,19 @@ def generate_feedback(
         cand_s = facts["criterion_candidates"][key]
 
         q_strength = resolve_sentence_quote(
-            entry.get("strength_sentence_id"), entry.get("quoted_strength"), sentences, essay
+            entry.get("strength_sentence_id"), entry.get("quoted_strength"), sentences, essay_for_llm
         ) or t_fallback.get("quoted_strength")
 
         q_gap = resolve_sentence_quote(
-            entry.get("gap_sentence_id"), entry.get("quoted_gap"), sentences, essay
+            entry.get("gap_sentence_id"), entry.get("quoted_gap"), sentences, essay_for_llm
         )
         if not ev.get("has_verified_gap", True):
             q_gap = "no specific gap found"
         else:
             if not q_gap or _norm_gap_key(q_gap) in used_gap_quotes:
-                q_gap = _pick_unused_sent(cand_s["gap"], sentences, used_gap_quotes, essay)
+                q_gap = _pick_unused_sent(cand_s["gap"], sentences, used_gap_quotes, essay_for_llm)
             if not q_gap:
-                q_gap = _pick_unused_sent(list(range(1, len(sentences) + 1)), sentences, used_gap_quotes, essay)
+                q_gap = _pick_unused_sent(list(range(1, len(sentences) + 1)), sentences, used_gap_quotes, essay_for_llm)
             if q_gap and _norm_gap_key(q_gap) not in used_gap_quotes:
                 used_gap_quotes.add(_norm_gap_key(q_gap))
             else:

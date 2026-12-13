@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from checks import (
     apply_under_length_guard,
     check_essay,
+    detect_prompt_injection,
     load_conformal_table,
     load_offtopic_checker,
     validate_essay_input,
@@ -158,20 +159,23 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
             "disclaimer": "Predicted overall band from local ML model; this is not an official IELTS score.",
         }
 
+    has_inj, sanitized_essay = detect_prompt_injection(req.essay)
+    scoring_essay = sanitized_essay if (has_inj and sanitized_essay.strip()) else req.essay
+
     # Check embedding cache for MPNet-enabled models
     emb_pre = None
     if str(model_version) != "baseline_tfidf_ridge_v1":
-        cached_vec = get_cached_embedding(req.essay, req.task)
+        cached_vec = get_cached_embedding(scoring_essay, req.task)
         if cached_vec is not None:
             emb_pre = cached_vec.reshape(1, -1)
         else:
-            emb_pre = encode_essays_chunked([req.essay], [req.task], model.get("mpnet_model_name"))
-            save_cached_embedding(req.essay, req.task, emb_pre[0])
+            emb_pre = encode_essays_chunked([scoring_essay], [req.task], model.get("mpnet_model_name"))
+            save_cached_embedding(scoring_essay, req.task, emb_pre[0])
 
     raw_pred = float(predict_frozen_batch(
-        model, [req.essay], [req.prompt], [req.task], X_emb_precomputed=emb_pre, apply_calibration=True
+        model, [scoring_essay], [req.prompt], [req.task], X_emb_precomputed=emb_pre, apply_calibration=True
     )[0])
-    wc_essay = len(WORD_RE.findall(req.essay or ""))
+    wc_essay = len(WORD_RE.findall(scoring_essay or ""))
     guarded_pred, raw_uncapped, cap_applied = apply_under_length_guard(raw_pred, wc_essay, req.task)
     overall = float(round_to_half_band(guarded_pred))
     issues_report = _get_or_detect_issues(req.essay, req.prompt)
@@ -180,7 +184,7 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
         req.prompt,
         req.task,
         overall,
-        checker=STATE.get("checker"),
+        checker=_get_loaded_checker(),
         raw_predicted_band=float(guarded_pred),
         raw_uncapped_band=raw_uncapped,
         under_min_cap_applied=cap_applied,
