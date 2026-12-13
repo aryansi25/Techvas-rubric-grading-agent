@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel
 
-from checks import apply_under_length_guard, check_essay, load_offtopic_checker
+from checks import apply_under_length_guard, check_essay, load_conformal_table, load_offtopic_checker
 from db import (
     compute_cache_key,
     get_cached_embedding,
@@ -109,6 +109,10 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
     cached_score = get_cached_score(input_hash, model_version)
     if cached_score is not None:
         c_checks = cached_score["checks"]
+        ct = load_conformal_table()
+        bk = c_checks.get("bucket")
+        if ct and bk in ct.get("buckets", {}):
+            c_checks["bucket_accuracy"] = ct["buckets"][bk]
         issues_report = _get_or_detect_issues(req.essay, req.prompt)
         return {
             "id": cached_score["id"],

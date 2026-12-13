@@ -352,13 +352,48 @@ class TestIeltsAppV2(unittest.TestCase):
         self.assertIn("case studies", valid_fix)
 
         self.assertFalse(is_concrete_next_step("Read more IELTS model essays to improve.", facts["sentences"], facts))
-        self.assertTrue(
+        # Phase 8.3 rejects bare word-count-only or sentence-length-only next steps
+        self.assertFalse(
             is_concrete_next_step(
                 f"Expand your response from {facts['word_count']} words toward 250 words.",
                 facts["sentences"],
                 facts,
             )
         )
+        self.assertTrue(
+            is_concrete_next_step(
+                f'Support your view with specific examples in "{facts["sentences"][0]}".',
+                facts["sentences"],
+                facts,
+            )
+        )
+
+    def test_ui_bucket_stats_match_conformal_json(self) -> None:
+        import json as _json
+        import app as app_mod
+
+        conf_path = ROOT / "conformal_calibration.json"
+        self.assertTrue(conf_path.exists())
+        cal = _json.loads(conf_path.read_text(encoding="utf-8"))
+        # Confirm post-7.3 target coverage (~80%, not pre-7.3 ~88.8%) and median_width field
+        self.assertLessEqual(float(cal["verified_5fold_coverage"]), 0.85)
+        res = check_essay(
+            essay="Public transit lowers urban emissions and moves commuters fast. " * 10,
+            prompt="Discuss the benefits of public transport.",
+            task=2,
+            predicted_band=6.5,
+            checker=self.checker,
+        )
+        bk = res["bucket"]
+        expected = cal["buckets"][bk]
+        self.assertEqual(res["bucket_accuracy"]["n"], expected["n"])
+        self.assertEqual(res["bucket_accuracy"]["empirical_coverage"], expected["empirical_coverage"])
+        self.assertEqual(res["bucket_accuracy"]["mean_width"], expected["mean_width"])
+
+        rendered = app_mod.format_bucket_stats_caption(bk, res["bucket_accuracy"], res["interval_width"])
+        self.assertIn(f"n={expected['n']}", rendered)
+        self.assertIn(f"{expected['empirical_coverage']*100:.1f}%", rendered)
+        self.assertIn(f"{expected['mean_width']:.2f}", rendered)
 
 
 if __name__ == "__main__":

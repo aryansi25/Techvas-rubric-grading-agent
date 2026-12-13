@@ -12,7 +12,7 @@ import requests
 import streamlit as st
 from dotenv import load_dotenv
 
-from checks import UNDER_MIN_WARNING_NOTE, apply_under_length_guard, check_essay, load_offtopic_checker
+from checks import UNDER_MIN_WARNING_NOTE, apply_under_length_guard, check_essay, load_conformal_table, load_offtopic_checker
 from db import (
     compute_cache_key,
     get_cached_embedding,
@@ -92,6 +92,10 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
     cached_score = get_cached_score(input_hash, model_version)
     if cached_score is not None:
         c_checks = cached_score["checks"]
+        ct = load_conformal_table()
+        bk = c_checks.get("bucket")
+        if ct and bk in ct.get("buckets", {}):
+            c_checks["bucket_accuracy"] = ct["buckets"][bk]
         issues_report = get_cached_issues(essay)
         if issues_report is None:
             issues_report = detect_errors(essay, prompt)
@@ -263,6 +267,16 @@ def _load_history(use_api: bool) -> list[dict[str, Any]]:
     return db_get_history(limit=100)
 
 
+def format_bucket_stats_caption(bucket_name: str, b_acc: dict[str, Any], interval_w: float) -> str:
+    """Format the bucket accuracy caption displayed in the UI directly from conformal_calibration.json fields."""
+    return (
+        f"**Bucket `{bucket_name}` accuracy (disjoint OOF, n={b_acc.get('n')}):** "
+        f"**{b_acc.get('within_0_5_rate', 0.0)*100:.1f}%** within ±0.5 band | "
+        f"MAE **{b_acc.get('mae', 0.0):.3f}** | Mean width **{b_acc.get('mean_width', interval_w):.2f}** bands | "
+        f"Empirical 80% coverage **{b_acc.get('empirical_coverage', 0.0)*100:.1f}%**"
+    )
+
+
 def _render_feedback_section(fb_payload: dict[str, Any]) -> None:
     fb = fb_payload.get("feedback", {})
     st.info(
@@ -373,12 +387,7 @@ def main() -> None:
             bucket_name = str(score_data.get("bucket") or checks.get("bucket") or "")
             is_tail_bucket = ("low_" in bucket_name) or ("high_" in bucket_name)
             if b_acc and b_acc.get("n"):
-                bucket_msg = (
-                    f"**Bucket `{bucket_name}` accuracy (disjoint OOF, n={b_acc.get('n')}):** "
-                    f"**{b_acc.get('within_0_5_rate', 0.0)*100:.1f}%** within ±0.5 band | "
-                    f"MAE **{b_acc.get('mae', 0.0):.3f}** | Mean width **{b_acc.get('mean_width', interval_w):.2f}** bands | "
-                    f"Empirical 80% coverage **{b_acc.get('empirical_coverage', 0.0)*100:.1f}%**"
-                )
+                bucket_msg = format_bucket_stats_caption(bucket_name, b_acc, interval_w)
                 if interval_w >= 2.0 or b_acc.get("spans_2plus_bands") or is_tail_bucket:
                     st.warning(
                         f"Tail/wide-band notice (interval {interval_w:.1f} bands): extreme essays (<=5.0 or >=8.5) have higher error and lower true-band coverage. "
