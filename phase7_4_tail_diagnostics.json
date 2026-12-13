@@ -1,0 +1,376 @@
+{
+  "protocol": "Phase 7.4 Tail Diagnostics | Confirmation Seeds [7, 13, 99] (n=1,265 x 3 = 3,795 OOF evals)",
+  "signed_error_by_true_band": {
+    "3.0": {
+      "n_essays": 2,
+      "signed_err_cont": 1.5587,
+      "signed_err_halfband": 1.5833,
+      "mae_halfband": 1.5833,
+      "mean_pred": 4.583
+    },
+    "3.5": {
+      "n_essays": 4,
+      "signed_err_cont": 1.07,
+      "signed_err_halfband": 1.0417,
+      "mae_halfband": 1.125,
+      "mean_pred": 4.542
+    },
+    "4.0": {
+      "n_essays": 8,
+      "signed_err_cont": 0.8836,
+      "signed_err_halfband": 0.8542,
+      "mae_halfband": 0.8958,
+      "mean_pred": 4.854
+    },
+    "4.5": {
+      "n_essays": 21,
+      "signed_err_cont": 1.1833,
+      "signed_err_halfband": 1.1984,
+      "mae_halfband": 1.1984,
+      "mean_pred": 5.698
+    },
+    "5.0": {
+      "n_essays": 92,
+      "signed_err_cont": 0.8123,
+      "signed_err_halfband": 0.808,
+      "mae_halfband": 0.8986,
+      "mean_pred": 5.808
+    },
+    "5.5": {
+      "n_essays": 160,
+      "signed_err_cont": 0.5917,
+      "signed_err_halfband": 0.6156,
+      "mae_halfband": 0.6823,
+      "mean_pred": 6.116
+    },
+    "6.0": {
+      "n_essays": 237,
+      "signed_err_cont": 0.3343,
+      "signed_err_halfband": 0.3432,
+      "mae_halfband": 0.4529,
+      "mean_pred": 6.343
+    },
+    "6.5": {
+      "n_essays": 211,
+      "signed_err_cont": -0.0386,
+      "signed_err_halfband": -0.0332,
+      "mae_halfband": 0.316,
+      "mean_pred": 6.467
+    },
+    "7.0": {
+      "n_essays": 220,
+      "signed_err_cont": -0.337,
+      "signed_err_halfband": -0.3167,
+      "mae_halfband": 0.5136,
+      "mean_pred": 6.683
+    },
+    "7.5": {
+      "n_essays": 118,
+      "signed_err_cont": -0.5875,
+      "signed_err_halfband": -0.5975,
+      "mae_halfband": 0.7161,
+      "mean_pred": 6.903
+    },
+    "8.0": {
+      "n_essays": 124,
+      "signed_err_cont": -0.4484,
+      "signed_err_halfband": -0.4651,
+      "mae_halfband": 0.4651,
+      "mean_pred": 7.535
+    },
+    "8.5": {
+      "n_essays": 32,
+      "signed_err_cont": -1.0913,
+      "signed_err_halfband": -1.1094,
+      "mae_halfband": 1.1094,
+      "mean_pred": 7.391
+    },
+    "9.0": {
+      "n_essays": 36,
+      "signed_err_cont": -1.3614,
+      "signed_err_halfband": -1.3426,
+      "mae_halfband": 1.3426,
+      "mean_pred": 7.657
+    }
+  },
+  "tail_classification": {
+    "overall": {
+      "ge_8_at_pred_ge_8.0": {
+        "n_pos_true": 576,
+        "n_pos_pred": 388,
+        "roc_auc": 0.9024,
+        "precision": 0.7784,
+        "recall": 0.5243,
+        "f1": 0.6266
+      },
+      "ge_8_at_pred_ge_7.5": {
+        "n_pos_true": 576,
+        "n_pos_pred": 663,
+        "roc_auc": 0.9024,
+        "precision": 0.6154,
+        "recall": 0.7083,
+        "f1": 0.6586
+      },
+      "le_5_at_pred_le_5.0": {
+        "n_pos_true": 381,
+        "n_pos_pred": 159,
+        "roc_auc": 0.8431,
+        "precision": 0.673,
+        "recall": 0.2808,
+        "f1": 0.3963
+      },
+      "le_5_at_pred_le_5.5": {
+        "n_pos_true": 381,
+        "n_pos_pred": 378,
+        "roc_auc": 0.8431,
+        "precision": 0.4868,
+        "recall": 0.4829,
+        "f1": 0.4848
+      }
+    },
+    "task_1": {
+      "ge_8_at_pred_ge_8.0": {
+        "n_pos_true": 132,
+        "n_pos_pred": 25,
+        "roc_auc": 0.8039,
+        "precision": 0.6,
+        "recall": 0.1136,
+        "f1": 0.1911
+      },
+      "ge_8_at_pred_ge_7.5": {
+        "n_pos_true": 132,
+        "n_pos_pred": 78,
+        "roc_auc": 0.8039,
+        "precision": 0.4487,
+        "recall": 0.2652,
+        "f1": 0.3333
+      },
+      "le_5_at_pred_le_5.0": {
+        "n_pos_true": 186,
+        "n_pos_pred": 78,
+        "roc_auc": 0.7948,
+        "precision": 0.5641,
+        "recall": 0.2366,
+        "f1": 0.3333
+      },
+      "le_5_at_pred_le_5.5": {
+        "n_pos_true": 186,
+        "n_pos_pred": 214,
+        "roc_auc": 0.7948,
+        "precision": 0.4206,
+        "recall": 0.4839,
+        "f1": 0.45
+      }
+    },
+    "task_2": {
+      "ge_8_at_pred_ge_8.0": {
+        "n_pos_true": 444,
+        "n_pos_pred": 363,
+        "roc_auc": 0.9315,
+        "precision": 0.7906,
+        "recall": 0.6464,
+        "f1": 0.7113
+      },
+      "ge_8_at_pred_ge_7.5": {
+        "n_pos_true": 444,
+        "n_pos_pred": 585,
+        "roc_auc": 0.9315,
+        "precision": 0.6376,
+        "recall": 0.8401,
+        "f1": 0.725
+      },
+      "le_5_at_pred_le_5.0": {
+        "n_pos_true": 195,
+        "n_pos_pred": 81,
+        "roc_auc": 0.8798,
+        "precision": 0.7778,
+        "recall": 0.3231,
+        "f1": 0.4565
+      },
+      "le_5_at_pred_le_5.5": {
+        "n_pos_true": 195,
+        "n_pos_pred": 164,
+        "roc_auc": 0.8798,
+        "precision": 0.5732,
+        "recall": 0.4821,
+        "f1": 0.5237
+      }
+    }
+  },
+  "confusion_matrices": {
+    "overall": {
+      "labels": [
+        "low_le_5.0",
+        "mid_5.5_7.5",
+        "high_ge_8.0"
+      ],
+      "counts_total_3seeds": [
+        [
+          107,
+          274,
+          0
+        ],
+        [
+          52,
+          2700,
+          86
+        ],
+        [
+          0,
+          274,
+          302
+        ]
+      ],
+      "counts_avg_per_seed": [
+        [
+          35.7,
+          91.3,
+          0.0
+        ],
+        [
+          17.3,
+          900.0,
+          28.7
+        ],
+        [
+          0.0,
+          91.3,
+          100.7
+        ]
+      ],
+      "row_recall_pct": [
+        [
+          28.1,
+          71.9,
+          0.0
+        ],
+        [
+          1.8,
+          95.1,
+          3.0
+        ],
+        [
+          0.0,
+          47.6,
+          52.4
+        ]
+      ]
+    },
+    "task_1": {
+      "labels": [
+        "low_le_5.0",
+        "mid_5.5_7.5",
+        "high_ge_8.0"
+      ],
+      "counts_total_3seeds": [
+        [
+          44,
+          142,
+          0
+        ],
+        [
+          34,
+          1312,
+          10
+        ],
+        [
+          0,
+          117,
+          15
+        ]
+      ],
+      "counts_avg_per_seed": [
+        [
+          14.7,
+          47.3,
+          0.0
+        ],
+        [
+          11.3,
+          437.3,
+          3.3
+        ],
+        [
+          0.0,
+          39.0,
+          5.0
+        ]
+      ],
+      "row_recall_pct": [
+        [
+          23.7,
+          76.3,
+          0.0
+        ],
+        [
+          2.5,
+          96.8,
+          0.7
+        ],
+        [
+          0.0,
+          88.6,
+          11.4
+        ]
+      ]
+    },
+    "task_2": {
+      "labels": [
+        "low_le_5.0",
+        "mid_5.5_7.5",
+        "high_ge_8.0"
+      ],
+      "counts_total_3seeds": [
+        [
+          63,
+          132,
+          0
+        ],
+        [
+          18,
+          1388,
+          76
+        ],
+        [
+          0,
+          157,
+          287
+        ]
+      ],
+      "counts_avg_per_seed": [
+        [
+          21.0,
+          44.0,
+          0.0
+        ],
+        [
+          6.0,
+          462.7,
+          25.3
+        ],
+        [
+          0.0,
+          52.3,
+          95.7
+        ]
+      ],
+      "row_recall_pct": [
+        [
+          32.3,
+          67.7,
+          0.0
+        ],
+        [
+          1.2,
+          93.7,
+          5.1
+        ],
+        [
+          0.0,
+          35.4,
+          64.6
+        ]
+      ]
+    }
+  }
+}
