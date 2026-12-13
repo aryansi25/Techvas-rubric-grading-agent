@@ -1,0 +1,79 @@
+{
+  "protocol": "Phase 7.2 Fresh Confirmation | SEEDS=[7, 13, 99] | StratifiedGroupKFold(5) by Prompt | Strict nested inner-OOF",
+  "note": "Original selection CV on seeds [42, 101, 2026] is optimistic from model selection; these confirmation metrics are the headline estimate.",
+  "summaries": [
+    {
+      "experiment": "v2_confirmation",
+      "mae": 0.6377,
+      "mae_std": 0.0016,
+      "within_0_5": 64.48,
+      "within_0_5_std": 0.7101,
+      "qwk": 0.5698,
+      "qwk_std": 0.0033,
+      "mae_continuous": 0.6504,
+      "t1_mae": 0.658,
+      "t1_within_0_5": 62.9633,
+      "t1_qwk": 0.4112,
+      "t2_mae": 0.6216,
+      "t2_within_0_5": 65.6767,
+      "t2_qwk": 0.6108,
+      "low_mae": 1.1129,
+      "low_qwk": 0.1167,
+      "mid_mae": 0.5264,
+      "mid_qwk": 0.3724,
+      "high_mae": 0.8715,
+      "high_qwk": 0.0083,
+      "vs_v2_ci": {
+        "mae_imp_mean": 0.0,
+        "mae_imp_ci95": [
+          0.0,
+          0.0
+        ],
+        "mae_excludes_zero": false,
+        "qwk_imp_mean": 0.0,
+        "qwk_imp_ci95": [
+          0.0,
+          0.0
+        ],
+        "qwk_excludes_zero": false
+      }
+    },
+    {
+      "experiment": "v3_confirmation",
+      "mae": 0.5888,
+      "mae_std": 0.0005,
+      "within_0_5": 67.59,
+      "within_0_5_std": 0.485,
+      "qwk": 0.647,
+      "qwk_std": 0.001,
+      "mae_continuous": 0.6039,
+      "t1_mae": 0.6275,
+      "t1_within_0_5": 64.8133,
+      "t1_qwk": 0.5015,
+      "t2_mae": 0.5582,
+      "t2_within_0_5": 69.78,
+      "t2_qwk": 0.6968,
+      "low_mae": 0.9659,
+      "low_qwk": 0.18,
+      "mid_mae": 0.5081,
+      "mid_qwk": 0.4193,
+      "high_mae": 0.737,
+      "high_qwk": 0.0217,
+      "vs_v2_ci": {
+        "mae_imp_mean": 0.0489,
+        "mae_imp_ci95": [
+          0.0317,
+          0.0672
+        ],
+        "mae_excludes_zero": true,
+        "qwk_imp_mean": 0.0772,
+        "qwk_imp_ci95": [
+          0.0593,
+          0.0946
+        ],
+        "qwk_excludes_zero": true
+      }
+    }
+  ],
+  "elapsed_sec": 311.0
+}
