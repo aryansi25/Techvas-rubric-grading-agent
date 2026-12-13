@@ -1,0 +1,60 @@
+{
+  "model_version": "v3_lm_3enc_stack_iso",
+  "ollama_live": true,
+  "ram_mb": {
+    "before_model_load_rss": 179.6,
+    "after_model_load_rss": 2097.0,
+    "after_benchmark_rss": 2199.4,
+    "peak_rss": 2373.4
+  },
+  "model_startup_load_sec": 5.584,
+  "score_cold_cache_sec": {
+    "n": 15,
+    "unit": "sec",
+    "p50": 0.7209,
+    "p95": 1.0592,
+    "mean": 0.6936,
+    "min": 0.3639,
+    "max": 1.0922
+  },
+  "score_warm_cache_ms": {
+    "n": 15,
+    "unit": "ms",
+    "p50": 8.7726,
+    "p95": 9.6979,
+    "mean": 8.8183,
+    "min": 6.905,
+    "max": 9.8947
+  },
+  "feedback_cold_cache_sec": {
+    "n": 10,
+    "unit": "sec",
+    "p50": 10.2801,
+    "p95": 12.6988,
+    "mean": 10.5983,
+    "min": 8.8518,
+    "max": 13.3885
+  },
+  "feedback_warm_cache_ms": {
+    "n": 10,
+    "unit": "ms",
+    "p50": 11.5104,
+    "p95": 13.9001,
+    "mean": 11.8177,
+    "min": 10.687,
+    "max": 15.1152
+  },
+  "feedback_sources": [
+    "ollama:qwen2.5:7b",
+    "ollama:qwen2.5:7b",
+    "ollama:qwen2.5:7b",
+    "ollama:qwen2.5:7b",
+    "ollama:qwen2.5:7b",
+    "ollama:qwen2.5:7b",
+    "ollama:qwen2.5:7b",
+    "ollama:qwen2.5:7b",
+    "ollama:qwen2.5:7b",
+    "ollama:qwen2.5:7b"
+  ],
+  "parallelized_feedback_calls": false
+}
