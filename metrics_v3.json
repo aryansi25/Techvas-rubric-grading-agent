@@ -2346,5 +2346,1010 @@
       ],
       "parallelized_feedback_calls": false
     }
+  },
+  "phase8_verification": {
+    "8_1_languagetool_eval": {
+      "detector": "language_tool_en_gb",
+      "n_essays": 1265,
+      "mean_issues_per_100w_by_true_band": {
+        "3.0": {
+          "n": 2,
+          "total_per_100w": 4.49,
+          "grammar_per_100w": 2.135,
+          "spelling_per_100w": 1.785,
+          "punctuation_per_100w": 0.375,
+          "style_per_100w": 0.19
+        },
+        "3.5": {
+          "n": 4,
+          "total_per_100w": 4.892,
+          "grammar_per_100w": 2.598,
+          "spelling_per_100w": 2.13,
+          "punctuation_per_100w": 0.163,
+          "style_per_100w": 0.0
+        },
+        "4.0": {
+          "n": 8,
+          "total_per_100w": 3.36,
+          "grammar_per_100w": 1.491,
+          "spelling_per_100w": 1.584,
+          "punctuation_per_100w": 0.124,
+          "style_per_100w": 0.161
+        },
+        "4.5": {
+          "n": 21,
+          "total_per_100w": 2.47,
+          "grammar_per_100w": 0.999,
+          "spelling_per_100w": 1.176,
+          "punctuation_per_100w": 0.199,
+          "style_per_100w": 0.094
+        },
+        "5.0": {
+          "n": 92,
+          "total_per_100w": 2.54,
+          "grammar_per_100w": 1.063,
+          "spelling_per_100w": 0.967,
+          "punctuation_per_100w": 0.317,
+          "style_per_100w": 0.193
+        },
+        "5.5": {
+          "n": 160,
+          "total_per_100w": 1.958,
+          "grammar_per_100w": 0.703,
+          "spelling_per_100w": 0.901,
+          "punctuation_per_100w": 0.218,
+          "style_per_100w": 0.134
+        },
+        "6.0": {
+          "n": 237,
+          "total_per_100w": 1.637,
+          "grammar_per_100w": 0.535,
+          "spelling_per_100w": 0.764,
+          "punctuation_per_100w": 0.192,
+          "style_per_100w": 0.146
+        },
+        "6.5": {
+          "n": 211,
+          "total_per_100w": 1.67,
+          "grammar_per_100w": 0.544,
+          "spelling_per_100w": 0.748,
+          "punctuation_per_100w": 0.221,
+          "style_per_100w": 0.157
+        },
+        "7.0": {
+          "n": 220,
+          "total_per_100w": 1.228,
+          "grammar_per_100w": 0.432,
+          "spelling_per_100w": 0.501,
+          "punctuation_per_100w": 0.165,
+          "style_per_100w": 0.13
+        },
+        "7.5": {
+          "n": 118,
+          "total_per_100w": 1.106,
+          "grammar_per_100w": 0.372,
+          "spelling_per_100w": 0.537,
+          "punctuation_per_100w": 0.084,
+          "style_per_100w": 0.112
+        },
+        "8.0": {
+          "n": 124,
+          "total_per_100w": 0.64,
+          "grammar_per_100w": 0.188,
+          "spelling_per_100w": 0.262,
+          "punctuation_per_100w": 0.092,
+          "style_per_100w": 0.099
+        },
+        "8.5": {
+          "n": 32,
+          "total_per_100w": 0.493,
+          "grammar_per_100w": 0.151,
+          "spelling_per_100w": 0.187,
+          "punctuation_per_100w": 0.08,
+          "style_per_100w": 0.077
+        },
+        "9.0": {
+          "n": 36,
+          "total_per_100w": 0.299,
+          "grammar_per_100w": 0.084,
+          "spelling_per_100w": 0.023,
+          "punctuation_per_100w": 0.12,
+          "style_per_100w": 0.072
+        }
+      },
+      "cv_ablation_phase0_protocol": {
+        "v3_frozen": {
+          "experiment": "v3_frozen",
+          "mae": 0.5942,
+          "within_0_5": 66.56,
+          "qwk": 0.6365,
+          "mae_continuous": 0.6085,
+          "t1_mae": 0.6344,
+          "t1_within_0_5": 63.56,
+          "t1_qwk": 0.4809,
+          "t2_mae": 0.5625,
+          "t2_within_0_5": 68.93,
+          "t2_qwk": 0.6891,
+          "low_mae": 0.9659,
+          "low_qwk": 0.156,
+          "mid_mae": 0.51,
+          "mid_qwk": 0.4215,
+          "high_mae": 0.763,
+          "high_qwk": 0.0221
+        },
+        "v3_plus_lt_rates": {
+          "experiment": "v3_plus_lt_rates",
+          "mae": 0.5992,
+          "within_0_5": 66.35,
+          "qwk": 0.633,
+          "mae_continuous": 0.6107,
+          "t1_mae": 0.6434,
+          "t1_within_0_5": 63.32,
+          "t1_qwk": 0.4698,
+          "t2_mae": 0.5644,
+          "t2_within_0_5": 68.74,
+          "t2_qwk": 0.6892,
+          "low_mae": 0.9921,
+          "low_qwk": 0.1503,
+          "mid_mae": 0.5127,
+          "mid_qwk": 0.4178,
+          "high_mae": 0.7656,
+          "high_qwk": 0.0186
+        },
+        "paired_ci": {
+          "mae_imp_mean": -0.005,
+          "mae_imp_ci95": [
+            -0.0105,
+            0.0001
+          ],
+          "mae_excludes_zero": false,
+          "qwk_imp_mean": -0.0036,
+          "qwk_imp_ci95": [
+            -0.0087,
+            0.001
+          ],
+          "qwk_excludes_zero": false
+        },
+        "adopted_as_score_feature": false
+      },
+      "elapsed_sec": 284.9
+    },
+    "8_5_underlength_eval": {
+      "protocol": "Phase 8.5 Under-Length OOF Evaluation | Confirmation Seeds [7, 13, 99]",
+      "counts": {
+        "total_essays": 1265,
+        "under_min_total": 64,
+        "task1_under_150": 25,
+        "task2_under_250": 39
+      },
+      "oof_slice_stats": {
+        "overall_under_min": {
+          "label": "all_under_min",
+          "n_essays": 64,
+          "true_mean": 5.57,
+          "true_max": 7.0,
+          "pred_mean": 5.68,
+          "mean_signed_error": 0.1094,
+          "mae": 0.5469,
+          "overpredicted_pct": 41.7
+        },
+        "task1_under_150": {
+          "label": "task1_under_150",
+          "n_essays": 25,
+          "true_mean": 5.2,
+          "true_max": 7.0,
+          "pred_mean": 5.487,
+          "mean_signed_error": 0.2867,
+          "mae": 0.5667,
+          "overpredicted_pct": 48.0
+        },
+        "task2_under_250": {
+          "label": "task2_under_250",
+          "n_essays": 39,
+          "true_mean": 5.808,
+          "true_max": 7.0,
+          "pred_mean": 5.803,
+          "mean_signed_error": -0.0043,
+          "mae": 0.5342,
+          "overpredicted_pct": 37.6
+        },
+        "very_short_under_min_minus_30": {
+          "label": "very_short_under_min_minus_30",
+          "n_essays": 14,
+          "true_mean": 5.107,
+          "true_max": 7.0,
+          "pred_mean": 5.417,
+          "mean_signed_error": 0.3095,
+          "mae": 0.881,
+          "overpredicted_pct": 69.0
+        }
+      },
+      "rule_grid_evaluation": [
+        {
+          "rule": "none_baseline",
+          "overall_mae": 0.5888,
+          "under_min_mae": 0.5469,
+          "under_min_signed_err": 0.1094,
+          "t1_under_mae": 0.5667,
+          "t2_under_mae": 0.5342
+        },
+        {
+          "rule": "shift_minus_0.25",
+          "overall_mae": 0.5887,
+          "under_min_mae": 0.5443,
+          "under_min_signed_err": -0.1745,
+          "t1_under_mae": 0.5067,
+          "t2_under_mae": 0.5684
+        },
+        {
+          "rule": "shift_minus_0.5",
+          "overall_mae": 0.592,
+          "under_min_mae": 0.6094,
+          "under_min_signed_err": -0.3906,
+          "t1_under_mae": 0.5667,
+          "t2_under_mae": 0.6368
+        },
+        {
+          "rule": "shift_minus_0.75",
+          "overall_mae": 0.602,
+          "under_min_mae": 0.8073,
+          "under_min_signed_err": -0.6667,
+          "t1_under_mae": 0.7,
+          "t2_under_mae": 0.8761
+        },
+        {
+          "rule": "shift_minus_1.0",
+          "overall_mae": 0.6107,
+          "under_min_mae": 0.9792,
+          "under_min_signed_err": -0.8906,
+          "t1_under_mae": 0.9,
+          "t2_under_mae": 1.0299
+        },
+        {
+          "rule": "cap_at_5.5",
+          "overall_mae": 0.5974,
+          "under_min_mae": 0.7161,
+          "under_min_signed_err": -0.263,
+          "t1_under_mae": 0.5867,
+          "t2_under_mae": 0.7991
+        },
+        {
+          "rule": "cap_at_6.0",
+          "overall_mae": 0.5892,
+          "under_min_mae": 0.5547,
+          "under_min_signed_err": 0.0078,
+          "t1_under_mae": 0.5533,
+          "t2_under_mae": 0.5556
+        },
+        {
+          "rule": "cap_at_6.5",
+          "overall_mae": 0.5887,
+          "under_min_mae": 0.5443,
+          "under_min_signed_err": 0.1068,
+          "t1_under_mae": 0.5667,
+          "t2_under_mae": 0.5299
+        },
+        {
+          "rule": "cap_at_7.0",
+          "overall_mae": 0.5888,
+          "under_min_mae": 0.5469,
+          "under_min_signed_err": 0.1094,
+          "t1_under_mae": 0.5667,
+          "t2_under_mae": 0.5342
+        },
+        {
+          "rule": "cap_at_7.5",
+          "overall_mae": 0.5888,
+          "under_min_mae": 0.5469,
+          "under_min_signed_err": 0.1094,
+          "t1_under_mae": 0.5667,
+          "t2_under_mae": 0.5342
+        }
+      ],
+      "cv_fold_selected_ops": [
+        "shift:0.5",
+        "none:0.0",
+        "cap:6.0",
+        "shift:0.25",
+        "shift:0.25",
+        "shift:0.25",
+        "shift:0.25",
+        "none:0.0",
+        "none:0.0",
+        "none:0.0",
+        "cap:6.5",
+        "cap:6.5",
+        "cap:6.5",
+        "shift:0.25",
+        "none:0.0"
+      ],
+      "cv_under_min_mae_baseline": 0.5469,
+      "cv_under_min_mae_selected": 0.612
+    },
+    "8_8_report_audit": {
+      "lt_initialized": true,
+      "lt_boot_sec": 1.786,
+      "five_essay_audit": [
+        {
+          "essay_id": "IELTS_0125",
+          "task": 1,
+          "true_band": 3.0,
+          "word_count": 123,
+          "after_overall": 5.0,
+          "raw_ml_band": 5.0,
+          "under_min_cap_applied": false,
+          "under_min_note": "Under-length essays are usually penalised on Task Response; the model may overestimate.",
+          "likely_range_str": "4.5 - 5.5",
+          "issues_per_100_words": 4.07,
+          "detector": "language_tool_en_gb",
+          "sample_issues": [
+            {
+              "sentence_index": 1,
+              "char_start": 73,
+              "char_end": 79,
+              "error_text": "nruron",
+              "category": "spelling",
+              "suggested_fix": "neuron",
+              "rule_id": "MORFOLOGIK_RULE_EN_GB",
+              "message": "Possible spelling mistake found."
+            },
+            {
+              "sentence_index": 1,
+              "char_start": 91,
+              "char_end": 98,
+              "error_text": "systerm",
+              "category": "spelling",
+              "suggested_fix": "system",
+              "rule_id": "MORFOLOGIK_RULE_EN_GB",
+              "message": "Possible spelling mistake found."
+            },
+            {
+              "sentence_index": 1,
+              "char_start": 163,
+              "char_end": 164,
+              "error_text": "a",
+              "category": "grammar",
+              "suggested_fix": "an",
+              "rule_id": "EN_A_VS_AN",
+              "message": "Use \u201can\u201d instead of \u2018a\u2019 if the following word starts with a vowel sound, e.g. \u2018an article\u2019, \u2018an hour\u2019."
+            },
+            {
+              "sentence_index": 3,
+              "char_start": 239,
+              "char_end": 243,
+              "error_text": "boby",
+              "category": "spelling",
+              "suggested_fix": "body",
+              "rule_id": "MORFOLOGIK_RULE_EN_GB",
+              "message": "Possible spelling mistake found."
+            },
+            {
+              "sentence_index": 7,
+              "char_start": 567,
+              "char_end": 568,
+              "error_text": "a",
+              "category": "grammar",
+              "suggested_fix": "an",
+              "rule_id": "EN_A_VS_AN",
+              "message": "Use \u201can\u201d instead of \u2018a\u2019 if the following word starts with a vowel sound, e.g. \u2018an article\u2019, \u2018an hour\u2019."
+            }
+          ],
+          "feedback_latency_sec": 33.24,
+          "before": [
+            {
+              "essay_id": "IELTS_0125",
+              "criterion": "Task Achievement (Estimate)",
+              "quoted_strength": "A nruron is a whole systerm, it includes a cell body, many dendrites, five myelin sheathes, a axon and a lot of terminal buttons.",
+              "quoted_gap": "The cell boby is in the center of the cell boby.",
+              "fix": "Increase the word count to meet the minimum requirement of 150 words. Add more detailed descriptions of the neuron's components and their functions to improve lexical diversity and spelling accuracy.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_0125",
+              "criterion": "Coherence and Cohesion (Estimate)",
+              "quoted_strength": "Five myelin sheathes cover the axon of some neurons and help speed neural impulses.",
+              "quoted_gap": "The cell boby is in the center of the cell boby.",
+              "fix": "Improve sentence cohesion by ensuring that each sentence logically follows the previous one. For example, sentence S4 should clarify the location of the cell body within the neuron, rather than repeating 'cell body' and 'center' in S5.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_0125",
+              "criterion": "Lexical Resource (Estimate)",
+              "quoted_strength": "Five myelin sheathes cover the axon of some neurons and help speed neural impulses.",
+              "quoted_gap": "The cell boby is in the center of the cell boby.",
+              "fix": "Improve the spelling of 'cell body' and use more varied vocabulary in sentence S4.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_0125",
+              "criterion": "Grammatical Range and Accuracy (Estimate)",
+              "quoted_strength": "Five myelin sheathes cover the axon of some neurons and help speed neural impulses.",
+              "quoted_gap": "The cell boby is in the center of the cell boby.",
+              "fix": "Improve the sentence structure and use more complex sentences.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            }
+          ],
+          "after_feedback": {
+            "source": "ollama:qwen2.5:7b",
+            "disclaimer": "Criterion scores are estimates calibrated to the local model overall band; criterion bands are unvalidated and this is not an official IELTS score.",
+            "overall_band": 5.0,
+            "criteria": {
+              "task_criterion": {
+                "label": "Task Achievement (Estimate)",
+                "band": 5.0,
+                "is_estimate": true,
+                "quoted_strength": "Dendrites connect from another neuron and receive messages from other cells.",
+                "quoted_gap": "The axon passes messages away from the cell body to other neurons, muscles, or glands.",
+                "fix": "The essay lacks a clear description of how the axon passes messages. Specifically, the sentence 'The axon passes messages away from the cell body to other neurons, muscles, or glands.' is weak and could be expanded to provide more detail about the process."
+              },
+              "coherence_and_cohesion": {
+                "label": "Coherence and Cohesion (Estimate)",
+                "band": 5.0,
+                "is_estimate": true,
+                "quoted_strength": "A nruron is a whole systerm, it includes a cell body, many dendrites, five myelin sheathes, a axon and a lot of terminal buttons.",
+                "quoted_gap": "To my honest university: I will write a report to describe the neuron.",
+                "fix": "The essay lacks proper linking words and transitions, making it difficult to follow the flow of ideas. The second sentence could be improved by adding a linking word to connect it to the first sentence, such as 'It consists of' or 'It comprises'. Additionally, the essay needs a sentence to introduce the topic and another to conclude it."
+              },
+              "lexical_resource": {
+                "label": "Lexical Resource (Estimate)",
+                "band": 5.5,
+                "is_estimate": true,
+                "quoted_strength": "Dendrites connect from another neuron and receive messages from other cells.",
+                "quoted_gap": "The cell boby is in the center of the cell boby.",
+                "fix": "Improve the variety of vocabulary by using synonyms for repeated words like 'myelin' and 'axon'. Also, add more specific details about the function of the cell body in \"The cell boby is in the center of the cell boby.\"."
+              },
+              "grammatical_range_and_accuracy": {
+                "label": "Grammatical Range and Accuracy (Estimate)",
+                "band": 4.5,
+                "is_estimate": true,
+                "quoted_strength": "How do the these parts work?",
+                "quoted_gap": "Five myelin sheathes and the axon spend a electrical signal.",
+                "fix": "Correct the grammar in \"A nruron is a whole systerm, it includes a cell body, many dendrites, five myelin sheathes, a axon and a lot of termi...\" and \"Five myelin sheathes and the axon spend a electrical signal.\" by replacing 'nruron' with 'neuron' and 'spend a electrical signal' with 'carry an electrical signal'."
+              }
+            },
+            "next_steps": [
+              "Expand the description of the axon's function to include more specific details about the transmission of signals, such as the role of neurotransmitters and synaptic vesicles.",
+              "\"nruron\" should be corrected to \"neuron\" and \"boby\" to \"body\" to avoid spelling errors.",
+              "\"a\" should be replaced with \"an\" before words starting with a vowel sound, such as 'an axon' and 'an electrical signal', to improve grammar."
+            ],
+            "validation_stats": {
+              "contradictions_filtered": 0,
+              "concrete_llm_steps": 1,
+              "quote_or_issue_backed_steps": 3
+            }
+          }
+        },
+        {
+          "essay_id": "IELTS_1245",
+          "task": 1,
+          "true_band": 5.0,
+          "word_count": 158,
+          "after_overall": 5.5,
+          "raw_ml_band": 5.305,
+          "under_min_cap_applied": false,
+          "under_min_note": null,
+          "likely_range_str": "4.5 - 6.0",
+          "issues_per_100_words": 3.16,
+          "detector": "language_tool_en_gb",
+          "sample_issues": [
+            {
+              "sentence_index": 0,
+              "char_start": 4,
+              "char_end": 9,
+              "error_text": "tabel",
+              "category": "spelling",
+              "suggested_fix": "label",
+              "rule_id": "MORFOLOGIK_RULE_EN_GB",
+              "message": "Possible spelling mistake found."
+            },
+            {
+              "sentence_index": 0,
+              "char_start": 10,
+              "char_end": 22,
+              "error_text": "demonstartes",
+              "category": "spelling",
+              "suggested_fix": "demonstrates",
+              "rule_id": "MORFOLOGIK_RULE_EN_GB",
+              "message": "Possible spelling mistake found."
+            },
+            {
+              "sentence_index": 2,
+              "char_start": 253,
+              "char_end": 256,
+              "error_text": "has",
+              "category": "grammar",
+              "suggested_fix": "have",
+              "rule_id": "SUBJECT_VERB_AGREEMENT_PLURAL",
+              "message": "The verb form \u2018has\u2019 does not seem to match the subject \u2018workers\u2019."
+            },
+            {
+              "sentence_index": 3,
+              "char_start": 451,
+              "char_end": 464,
+              "error_text": "slightly drop",
+              "category": "grammar",
+              "suggested_fix": "slight drop",
+              "rule_id": "A_RB_NN",
+              "message": "You used an adverb (\u2018slightly\u2019) instead of an adjective, or a noun (\u2018drop\u2019) instead of another adjective."
+            },
+            {
+              "sentence_index": 4,
+              "char_start": 631,
+              "char_end": 639,
+              "error_text": "in 1870s",
+              "category": "grammar",
+              "suggested_fix": "in the 1870s",
+              "rule_id": "IN_1990s",
+              "message": "The article is probably missing here."
+            }
+          ],
+          "feedback_latency_sec": 32.18,
+          "before": [
+            {
+              "essay_id": "IELTS_1245",
+              "criterion": "Task Achievement (Estimate)",
+              "quoted_strength": "The tabel demonstartes the numbers of employees and factories in England and Wales from 1851 to 1901.",
+              "quoted_gap": "Also, the progression of Industrial Revolution meaning a great deal of more diverse mechanism, so there's a growth on factories.",
+              "fix": "Improve sentence structure and vary sentence lengths to enhance sentence-length variation. Also, correct the spelling errors in 'tabel' and 'demonstartes'.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_1245",
+              "criterion": "Coherence and Cohesion (Estimate)",
+              "quoted_strength": "Also, the progression of Industrial Revolution meaning a great deal of more diverse mechanism, so there's a growth on factories.",
+              "quoted_gap": "From the earliest date 1851, it has the highest man workers in total 477,100 workers working in 225 factories.",
+              "fix": "Improve sentence cohesion by ensuring the sentences flow logically and are connected with appropriate discourse markers. For example, use 'while' or 'however' to connect contrasting ideas in S2.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_1245",
+              "criterion": "Lexical Resource (Estimate)",
+              "quoted_strength": "The cause of the cut down on man labours and growth on factories, shows the impact of second Industrial Revolution began in 1870s.",
+              "quoted_gap": "The tabel demonstartes the numbers of employees and factories in England and Wales from 1851 to 1901.",
+              "fix": "Improve the spelling of 'tabel' to 'table' and use more varied vocabulary in the first sentence to enhance lexical resource.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_1245",
+              "criterion": "Grammatical Range and Accuracy (Estimate)",
+              "quoted_strength": "The tabel demonstartes the numbers of employees and factories in England and Wales from 1851 to 1901.",
+              "quoted_gap": "From the earliest date 1851, it has the highest man workers in total 477,100 workers working in 225 factories.",
+              "fix": "Correct the spelling of 'tabel' to 'table' and 'demonstartes' to 'demonstrates'.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            }
+          ],
+          "after_feedback": {
+            "source": "ollama:qwen2.5:7b",
+            "disclaimer": "Criterion scores are estimates calibrated to the local model overall band; criterion bands are unvalidated and this is not an official IELTS score.",
+            "overall_band": 5.5,
+            "criteria": {
+              "task_criterion": {
+                "label": "Task Achievement (Estimate)",
+                "band": 5.5,
+                "is_estimate": true,
+                "quoted_strength": "From the earliest date 1851, it has the highest man workers in total 477,100 workers working in 225 factories.",
+                "quoted_gap": "Also, the progression of Industrial Revolution meaning a great deal of more diverse mechanism, so there's a growth on factories.",
+                "fix": "The essay correctly identifies the main points from the prompt, such as the number of employees and factories in England and Wales from 1851 to 1901. However, it lacks a clear overview and does not explicitly state that the table describes the data. Sentence \"Also, the progression of Industrial Revolution meaning a great deal of more diverse mechanism, so there's a growth on...\" should be revised to include a clear statement that the table describes the numbers of employees and factories, as this is missing from the prompt terms."
+              },
+              "coherence_and_cohesion": {
+                "label": "Coherence and Cohesion (Estimate)",
+                "band": 5.5,
+                "is_estimate": true,
+                "quoted_strength": "Also, the progression of Industrial Revolution meaning a great deal of more diverse mechanism, so there's a growth on factories.",
+                "quoted_gap": "The tabel demonstartes the numbers of employees and factories in England and Wales from 1851 to 1901.",
+                "fix": "The essay lacks a clear introduction that sets up the topic and purpose. Adding a sentence at the beginning that introduces the topic and mentions the purpose of the essay would improve coherence and cohesion."
+              },
+              "lexical_resource": {
+                "label": "Lexical Resource (Estimate)",
+                "band": 6.0,
+                "is_estimate": true,
+                "quoted_strength": "Also, the progression of Industrial Revolution meaning a great deal of more diverse mechanism, so there's a growth on factories.",
+                "quoted_gap": "Where starting in 1881, the man workers has cut down to only 126,132, and the factories opened to the highest point, there were 721 factories in that year.",
+                "fix": "Improve the variety of vocabulary and avoid repetition. For example, change 'down' to 'reduced' in 'down to only 126,132' and 'down on factories' to 'decrease in factories'."
+              },
+              "grammatical_range_and_accuracy": {
+                "label": "Grammatical Range and Accuracy (Estimate)",
+                "band": 5.0,
+                "is_estimate": true,
+                "quoted_strength": "The innovative development of mechanism has a great impact on Industrial factories, that it leads to the cut down of man power.",
+                "quoted_gap": "By the bottom data in 1901, it only had 61,000 workers working in factories but a slightly drop down on factories, there were only 600 left.",
+                "fix": "Replace 'has cut down to only 126,132' with 'had cut down to only 126,132'. Also, correct 'slightly drop down on factories' to 'slight drop in the number of factories'."
+              }
+            },
+            "next_steps": [
+              "Ensure the essay starts with a clear statement that the table describes the data for the given time period. This will strengthen the Task Achievement.",
+              "\"The tabel demonstartes\" should be corrected to 'The table demonstrates' to avoid spelling errors.",
+              "\"has the highest man workers\" should be changed to 'had the highest number of male workers' to include the missing prompt term 'number' and improve clarity."
+            ],
+            "validation_stats": {
+              "contradictions_filtered": 0,
+              "concrete_llm_steps": 1,
+              "quote_or_issue_backed_steps": 3
+            }
+          }
+        },
+        {
+          "essay_id": "IELTS_0347",
+          "task": 1,
+          "true_band": 6.0,
+          "word_count": 217,
+          "after_overall": 6.0,
+          "raw_ml_band": 6.028,
+          "under_min_cap_applied": false,
+          "under_min_note": null,
+          "likely_range_str": "5.0 - 7.0",
+          "issues_per_100_words": 0.46,
+          "detector": "language_tool_en_gb",
+          "sample_issues": [
+            {
+              "sentence_index": 0,
+              "char_start": 42,
+              "char_end": 47,
+              "error_text": "carbo",
+              "category": "spelling",
+              "suggested_fix": "carbon",
+              "rule_id": "MORFOLOGIK_RULE_EN_GB",
+              "message": "Possible spelling mistake found."
+            }
+          ],
+          "feedback_latency_sec": 38.2,
+          "before": [
+            {
+              "essay_id": "IELTS_0347",
+              "criterion": "Task Achievement (Estimate)",
+              "quoted_strength": "As an overview, it can be clearly seen that rice is the most consumed in Cambodia, Egyptian people tend to eat more wheat than other basic food, and Mexico is the biggest consumer of maize in the selected countries.",
+              "quoted_gap": "People in Mexico use rice as a nutritional source for only 57 calories, while people in Poland 19 calories.",
+              "fix": "Improve sentence variety and ensure all required terms are covered. For example, use different discourse markers and avoid repetition of key words like 'wheat', 'maize', and 'rice'.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_0347",
+              "criterion": "Coherence and Cohesion (Estimate)",
+              "quoted_strength": "As an overview, it can be clearly seen that rice is the most consumed in Cambodia, Egyptian people tend to eat more wheat than other basic food, and Mexico is the biggest consumer of maize in the selected countries.",
+              "quoted_gap": "A big difference can be seen between the other countries.",
+              "fix": "Add a transition between S4 and S5 to improve coherence. For example, 'However, the consumption of wheat varies significantly among the countries.'",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_0347",
+              "criterion": "Lexical Resource (Estimate)",
+              "quoted_strength": "As an overview, it can be clearly seen that rice is the most consumed in Cambodia, Egyptian people tend to eat more wheat than other basic food, and Mexico is the biggest consumer of maize in the selected countries.",
+              "quoted_gap": "People in Mexico use rice as a nutritional source for only 57 calories, while people in Poland 19 calories.",
+              "fix": "Use a wider range of vocabulary and avoid repetitive words like 'people' and 'countries'. For example, in S6, replace 'people' with 'individuals' and 'countries' with 'nations'.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_0347",
+              "criterion": "Grammatical Range and Accuracy (Estimate)",
+              "quoted_strength": "As an overview, it can be clearly seen that rice is the most consumed in Cambodia, Egyptian people tend to eat more wheat than other basic food, and Mexico is the biggest consumer of maize in the selected countries.",
+              "quoted_gap": "People in Mexico use rice as a nutritional source for only 57 calories, while people in Poland 19 calories.",
+              "fix": "Split overly long sentences (average 16.7 words/sentence) and proofread articles and agreement.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            }
+          ],
+          "after_feedback": {
+            "source": "ollama:qwen2.5:7b",
+            "disclaimer": "Criterion scores are estimates calibrated to the local model overall band; criterion bands are unvalidated and this is not an official IELTS score.",
+            "overall_band": 6.0,
+            "criteria": {
+              "task_criterion": {
+                "label": "Task Achievement (Estimate)",
+                "band": 6.0,
+                "is_estimate": true,
+                "quoted_strength": "As an overview, it can be clearly seen that rice is the most consumed in Cambodia, Egyptian people tend to eat more wheat than other basic food, and Mexico is the biggest consumer of maize in the selected countries.",
+                "quoted_gap": "The next is Egypt with 501 calories.",
+                "fix": "The essay provides a clear overview of the consumption patterns of the three basic foods across four countries, which is a strength. However, it lacks a specific mention of the three countries consuming the least amount of each food. Sentence \"The next is Egypt with 501 calories.\" could be improved by adding this information, such as 'The next is Egypt with 501 calories, followed by Poland with 19 calories and Cambodia with 18%.'"
+              },
+              "coherence_and_cohesion": {
+                "label": "Coherence and Cohesion (Estimate)",
+                "band": 6.0,
+                "is_estimate": true,
+                "quoted_strength": "People in Mexico use rice as a nutritional source for only 57 calories, while people in Poland 19 calories.",
+                "quoted_gap": "As an overview, it can be clearly seen that rice is the most consumed in Cambodia, Egyptian people tend to eat more wheat than other basic food, and Mexico is the biggest consumer of maize in the selected countries.",
+                "fix": "The essay could benefit from a clearer introduction to the topic and a more coherent structure. The second sentence (\"As an overview, it can be clearly seen that rice is the most consumed in Cambodia, Egyptian people tend to eat more w...\") is a good overview but should be placed after the introduction. Additionally, the run-on sentence (\"As an overview, it can be clearly seen that rice is the most consumed in Cambodia, Egyptian people tend to eat more w...\") should be split into two sentences for better readability and cohesion."
+              },
+              "lexical_resource": {
+                "label": "Lexical Resource (Estimate)",
+                "band": 5.5,
+                "is_estimate": true,
+                "quoted_strength": "As an overview, it can be clearly seen that rice is the most consumed in Cambodia, Egyptian people tend to eat more wheat than other basic food, and Mexico is the biggest consumer of maize in the selected countries.",
+                "quoted_gap": "This figure indicates how much each basic carbo products (wheat, maize, and rice) people in each country consume in a day.",
+                "fix": "The essay uses a good mix of vocabulary, but there are some repeated words that could be varied. For example, in sentence \"The next is Egypt with 501 calories.\", 'The next is Egypt with 501 calories' could be improved by using a different phrase like 'Following Egypt, people in Poland consume 501 calories'."
+              },
+              "grammatical_range_and_accuracy": {
+                "label": "Grammatical Range and Accuracy (Estimate)",
+                "band": 6.5,
+                "is_estimate": true,
+                "quoted_strength": "As an overview, it can be clearly seen that rice is the most consumed in Cambodia, Egyptian people tend to eat more wheat than other basic food, and Mexico is the biggest consumer of maize in the selected countries.",
+                "quoted_gap": "no specific gap found",
+                "fix": "Add a complex subordinate clause to improve grammatical range. For example, 'No maize is consumed in Poland, which is the only country with zero consumption.'"
+              }
+            },
+            "next_steps": [
+              "Ensure that all the prompt terms are covered, particularly the missing terms 'three' and 'shows'. Additionally, provide a more detailed comparison for each food type to fully address the task requirements.",
+              "To further improve lexical resource, consider using a wider range of vocabulary and synonyms to avoid repetition. For instance, instead of using 'consumption' repeatedly, you could use 'intake', 'use', or 'consume'.",
+              "\"carbo products\" should be corrected to \"carbohydrate products\" to match the context."
+            ],
+            "validation_stats": {
+              "contradictions_filtered": 0,
+              "concrete_llm_steps": 2,
+              "quote_or_issue_backed_steps": 3
+            }
+          }
+        },
+        {
+          "essay_id": "IELTS_1359",
+          "task": 2,
+          "true_band": 8.0,
+          "word_count": 405,
+          "after_overall": 8.0,
+          "raw_ml_band": 8.056,
+          "under_min_cap_applied": false,
+          "under_min_note": null,
+          "likely_range_str": "7.0 - 9.0",
+          "issues_per_100_words": 0.99,
+          "detector": "language_tool_en_gb",
+          "sample_issues": [
+            {
+              "sentence_index": 6,
+              "char_start": 469,
+              "char_end": 483,
+              "error_text": "general public",
+              "category": "style",
+              "suggested_fix": "public",
+              "rule_id": "GENERAL_XX",
+              "message": "Consider using only \u201cpublic\u201d to avoid wordiness."
+            },
+            {
+              "sentence_index": 14,
+              "char_start": 1998,
+              "char_end": 2013,
+              "error_text": "decision making",
+              "category": "grammar",
+              "suggested_fix": "decision-making",
+              "rule_id": "DECISION_MAKING",
+              "message": "The noun \u201cdecision-making\u201d (= the process of deciding something) is spelled with a hyphen."
+            },
+            {
+              "sentence_index": 15,
+              "char_start": 2141,
+              "char_end": 2155,
+              "error_text": "general public",
+              "category": "style",
+              "suggested_fix": "public",
+              "rule_id": "GENERAL_XX",
+              "message": "Consider using only \u201cpublic\u201d to avoid wordiness."
+            },
+            {
+              "sentence_index": 17,
+              "char_start": 2337,
+              "char_end": 2351,
+              "error_text": "easy to follow",
+              "category": "grammar",
+              "suggested_fix": "easy-to-follow",
+              "rule_id": "SIMPLE_TO_USE_HYPHEN",
+              "message": "It appears that two hyphens are missing."
+            }
+          ],
+          "feedback_latency_sec": 37.4,
+          "before": [
+            {
+              "essay_id": "IELTS_1359",
+              "criterion": "Task Response (Estimate)",
+              "quoted_strength": "To sum up, it is evident that online search for information on medical disorders can be a positive development as long as the general public receives trustworthy information.",
+              "quoted_gap": "However, in my view, providing the general public with access to trustworthy information about medical disorders would invariably improve the quality of the medical care for the whole society.",
+              "fix": "Reduce the repetition of words like 'medical' and 'online' to improve lexical diversity.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_1359",
+              "criterion": "Coherence and Cohesion (Estimate)",
+              "quoted_strength": "Moreover, if patients can manage mild medical problems themselves, it would certainly reduce the workload at the local hospitals, freeing more doctors for patients in real need.",
+              "quoted_gap": "If patients receive incorrect information about a medical procedure and follow the wrong advice, for instance, to remove a wart at home, it might lead to a serious infection, excessive bleeding or another medical emergency.",
+              "fix": "Sentence S10 is a long sentence (32+ words) and could be split into two shorter sentences for better readability and flow. For example, 'If patients receive incorrect information about a medical procedure, for instance, to remove a wart at home, it might lead to a serious infection, excessive bleeding, or another medical emergency.'",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_1359",
+              "criterion": "Lexical Resource (Estimate)",
+              "quoted_strength": "However, in my view, providing the general public with access to trustworthy information about medical disorders would invariably improve the quality of the medical care for the whole society.",
+              "quoted_gap": "At present, the Internet plays a vital role in almost every aspect of human life.",
+              "fix": "Improve lexical diversity by using synonyms and less common words. For example, replace 'reasonable' with 'prudent' in sentence S12.",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            },
+            {
+              "essay_id": "IELTS_1359",
+              "criterion": "Grammatical Range and Accuracy (Estimate)",
+              "quoted_strength": "If patients receive incorrect information about a medical procedure and follow the wrong advice, for instance, to remove a wart at home, it might lead to a serious infection, excessive bleeding or another medical emergency.",
+              "quoted_gap": "A range of complex sentence forms is used and there are very few errors in word choice or word formation (underlined in blue).",
+              "fix": "Improve the sentence structure and avoid using underlined words (e.g., 'infectious' instead of 'infection').",
+              "fix_is_correct": "",
+              "fix_is_generic": "",
+              "wrong_criterion": "",
+              "contradicts_essay": ""
+            }
+          ],
+          "after_feedback": {
+            "source": "ollama:qwen2.5:7b",
+            "disclaimer": "Criterion scores are estimates calibrated to the local model overall band; criterion bands are unvalidated and this is not an official IELTS score.",
+            "overall_band": 8.0,
+            "criteria": {
+              "task_criterion": {
+                "label": "Task Response (Estimate)",
+                "band": 8.0,
+                "is_estimate": true,
+                "quoted_strength": "To sum up, it is evident that online search for information on medical disorders can be a positive development as long as the general public receives trustworthy information.",
+                "quoted_gap": "Not everyone is convinced that access to such information online is safe and helpful.",
+                "fix": "The essay effectively addresses the prompt and provides a clear position. However, it could benefit from a more explicit mention of the negative aspects of using the internet for medical problems, which would provide a more balanced view."
+              },
+              "coherence_and_cohesion": {
+                "label": "Coherence and Cohesion (Estimate)",
+                "band": 8.5,
+                "is_estimate": true,
+                "quoted_strength": "However, in my view, providing the general public with access to trustworthy information about medical disorders would invariably improve the quality of the medical care for the whole society.",
+                "quoted_gap": "If patients receive incorrect information about a medical procedure and follow the wrong advice, for instance, to remove a wart at home, it might lead to a serious infection, excessive bleeding or another medical emergency.",
+                "fix": "The essay could benefit from a clearer transition between the discussion of potential risks and benefits. For example, after discussing the negative effects of incorrect online information (\"If patients receive incorrect information about a medical procedure and follow the wrong advice, for instance, to rem...\" and \"That would constitute a negative effect of using online knowledge for medical treatments at home rather than visiting...\"), a sentence like 'Nevertheless, despite these risks, the positive aspects of online medical information should not be overlooked.' could help bridge the gap."
+              },
+              "lexical_resource": {
+                "label": "Lexical Resource (Estimate)",
+                "band": 7.5,
+                "is_estimate": true,
+                "quoted_strength": "However, in my view, providing the general public with access to trustworthy information about medical disorders would invariably improve the quality of the medical care for the whole society.",
+                "quoted_gap": "Some people use the Internet to search for solutions to their medical problems.",
+                "fix": "The essay effectively uses a variety of vocabulary, but there is room for more sophisticated and less common words. For instance, in sentence \"If patients receive incorrect information about a medical procedure and follow the wrong advice, for instance, to rem...\", 'serious infection' could be replaced with 'potentially life-threatening infection' to enhance the lexical resource."
+              },
+              "grammatical_range_and_accuracy": {
+                "label": "Grammatical Range and Accuracy (Estimate)",
+                "band": 8.0,
+                "is_estimate": true,
+                "quoted_strength": "Not everyone is convinced that access to such information online is safe and helpful.",
+                "quoted_gap": "Besides, if patients come with a certain extent of knowledge about their condition to the medical consultation, it would invariably be helpful to the medical practitioner for effective decision making.",
+                "fix": "Improve the sentence structure by using a relative clause or a participle phrase to enhance the grammatical range. For example, 'If patients come with a certain extent of knowledge about their condition to the medical consultation, it would invariably be helpful to the medical practitioner for effective decision-making.'"
+              }
+            },
+            "next_steps": [
+              "Consider incorporating more specialized medical terminology and synonyms to further enrich the vocabulary. For example, instead of 'medical procedure,' you could use 'therapeutic intervention' or 'treatment method.'",
+              "Reduce repetition by avoiding the use of 'online' and 'medical' in close proximity; for example, change 'online reasonable solutions' to 'solutions found online' to diversify your vocabulary.",
+              "'decision making' should be hyphenated as 'decision-making' to follow correct English grammar."
+            ],
+            "validation_stats": {
+              "contradictions_filtered": 0,
+              "concrete_llm_steps": 1,
+              "quote_or_issue_backed_steps": 3
+            }
+          }
+        },
+        {
+          "essay_id": "SYNTH_230W_T2",
+          "task": 2,
+          "true_band": null,
+          "word_count": 230,
+          "after_overall": 6.5,
+          "raw_ml_band": 8.056,
+          "under_min_cap_applied": true,
+          "under_min_note": "Under-length essays are usually penalised on Task Response; the model may overestimate.",
+          "likely_range_str": "6.0 - 7.0",
+          "issues_per_100_words": 0.0,
+          "detector": "language_tool_en_gb",
+          "sample_issues": [],
+          "feedback_latency_sec": 37.05,
+          "before": "Prior uncapped/v2 baseline behavior on 230-word Task 2 (Prompt #13 reference): Predicted Overall 8.0, criterion [8.12, 8.12, 7.62, 8.12], generic next_steps.",
+          "after_feedback": {
+            "source": "ollama:qwen2.5:7b",
+            "disclaimer": "Criterion scores are estimates calibrated to the local model overall band; criterion bands are unvalidated and this is not an official IELTS score.",
+            "overall_band": 6.5,
+            "criteria": {
+              "task_criterion": {
+                "label": "Task Response (Estimate)",
+                "band": 6.5,
+                "is_estimate": true,
+                "quoted_strength": "In my opinion, governments should direct the majority of capital infrastructure budgets toward modern public transport networks while limiting new road construction to essential safety maintenance and rural connectors.",
+                "quoted_gap": "Furthermore, affordable fares strengthen social mobility for university students, shift workers, and elderly citizens who cannot drive private vehicles daily.",
+                "fix": "The essay lacks a discussion of the benefits of investing in public transport. Adding a sentence similar to 'Investing in public transport can also reduce traffic congestion and improve air quality, which are crucial for the health and well-being of urban residents.' would strengthen the response."
+              },
+              "coherence_and_cohesion": {
+                "label": "Coherence and Cohesion (Estimate)",
+                "band": 6.5,
+                "is_estimate": true,
+                "quoted_strength": "While expanding road networks can provide temporary relief for private motorists, investing in public transportation delivers far greater long-term benefits for urban residents, regional economies, and the natural environment.",
+                "quoted_gap": "Although strategic road upgrades remain necessary outside dense urban centres, sustainable mass transit provides the clearest long-term solution for growing metropolitan cities and supports healthier daily life for ordinary urban commuters today.",
+                "fix": "The essay effectively uses linkers like 'while', 'however', and 'on the other hand' to connect ideas, which is a strength. However, there is a run-on sentence at the end of the essay (\"Although strategic road upgrades remain necessary outside dense urban centres, sustainable mass transit provides the...\") that needs to be split into two sentences for better coherence. Adding a sentence to summarize the main argument or rephrasing the last sentence would improve cohesion."
+              },
+              "lexical_resource": {
+                "label": "Lexical Resource (Estimate)",
+                "band": 6.5,
+                "is_estimate": true,
+                "quoted_strength": "While expanding road networks can provide temporary relief for private motorists, investing in public transportation delivers far greater long-term benefits for urban residents, regional economies, and the natural environment.",
+                "quoted_gap": "Modern cities face serious transport congestion as populations grow rapidly in major commercial regions.",
+                "fix": "The essay could benefit from using a wider range of vocabulary to enhance the lexical resource. For example, in \"Modern cities face serious transport congestion as populations grow rapidly in major commercial regions.\"], consider replacing 'serious' with 'severe' or 'acute' to add variety."
+              },
+              "grammatical_range_and_accuracy": {
+                "label": "Grammatical Range and Accuracy (Estimate)",
+                "band": 6.5,
+                "is_estimate": true,
+                "quoted_strength": "While expanding road networks can provide temporary relief for private motorists, investing in public transportation delivers far greater long-term benefits for urban residents, regional economies, and the natural environment.",
+                "quoted_gap": "no specific gap found",
+                "fix": "\"Although strategic road upgrades remain necessary outside dense urban centres, sustainable mass transit provides the...\"] could be improved by using a more complex subordinate clause to connect the ideas more effectively, such as 'Although strategic road upgrades remain necessary outside dense urban centres, they should be limited to essential safety maintenance and rural connectors, as sustainable mass transit provides the clearest long-term solution for growing metropolitan cities.'"
+              }
+            },
+            "next_steps": [
+              "Ensure that all key terms from the prompt are addressed, such as 'invest' and 'rather', to fully cover the task requirements.",
+              "Consider incorporating more complex subordinate clauses in \"Although strategic road upgrades remain necessary outside dense urban centres, sustainable mass transit provides the...\"] to enhance grammatical range and accuracy.",
+              "Integrate the term 'invest' in discussing the allocation of resources towards public transportation."
+            ],
+            "validation_stats": {
+              "contradictions_filtered": 0,
+              "concrete_llm_steps": 2,
+              "quote_or_issue_backed_steps": 3
+            }
+          }
+        }
+      ],
+      "grounding_summary": {
+        "criterion_items_backed": "20/20",
+        "criterion_items_backed_pct": 100.0,
+        "next_steps_backed": "15/15",
+        "next_steps_backed_pct": 100.0,
+        "all_feedback_items_backed": "35/35",
+        "all_feedback_items_backed_pct": 100.0,
+        "reused_gap_quotes_essays": 0,
+        "s_id_leaks": 0,
+        "unitless_metric_leaks": 0
+      },
+      "feedback_latency_post_phase8_sec": {
+        "n": 10,
+        "p50": 33.55,
+        "p95": 37.84,
+        "mean": 34.27,
+        "min": 28.93,
+        "max": 38.2
+      },
+      "elapsed_sec": 363.7
+    }
   }
 }

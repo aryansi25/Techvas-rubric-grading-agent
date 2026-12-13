@@ -218,9 +218,10 @@ def align_criterion_bands(
         gra_score = (0.2 * gra.get("complex_clause_count", 0)) - 0.45 * len(gra.get("grammar_issues", []))
         rel = [tr_score, cc_score, lr_score, gra_score]
         if max(rel) - min(rel) > 1e-6:
-            mean_rel = sum(rel) / 4.0
-            span = max(max(abs(r - mean_rel) for r in rel), 1e-6)
-            adj = [round(max(-0.5, min(0.5, 0.5 * (r - mean_rel) / span)) * 2.0) / 2.0 for r in rel]
+            order_desc = sorted(range(4), key=lambda i: (-rel[i], i))
+            adj = [0.0, 0.0, 0.0, 0.0]
+            adj[order_desc[0]] = 0.5
+            adj[order_desc[-1]] = -0.5
             parsed = [min(9.0, max(0.0, p + a)) for p, a in zip(parsed, adj)]
 
     raw_ticks = [min(float(hi_tick), max(float(lo_tick), v * 2.0)) for v in parsed]
@@ -325,7 +326,18 @@ def _pick_unused_sent(
     return None
 
 
-_SENT_REF_RE = re.compile(r"(?:\[\s*)?(?:\bsentence\s+)?\bS(\d{1,3})\b(?:\s*\])?|\bsentence\s+(\d{1,3})\b", re.IGNORECASE)
+_SENT_REF_RE = re.compile(
+    r"(?:\[\s*)?(?:\bsentence\s+)?\bS(\d{1,3})\b(?:\s*\])?|\bsentence\s*\[\s*(\d{1,3})\s*\]|\bsentence\s+(\d{1,3})\b",
+    re.IGNORECASE,
+)
+_PROMPT_META_STOPWORDS = STOPWORDS_MIN | {
+    "discuss", "both", "views", "view", "give", "opinion", "opinions", "agree", "disagree",
+    "extent", "write", "about", "essay", "should", "some", "people", "think", "believe",
+    "include", "examples", "reasons", "own", "knowledge", "experience", "advantages",
+    "disadvantages", "what", "why", "how", "more", "than", "other", "between", "following",
+    "chart", "graph", "table", "diagram", "below", "summarising", "summarizing",
+    "selecting", "reporting", "main", "features", "make", "comparisons", "where", "relevant",
+}
 _RAW_UNITLESS_RE = re.compile(
     r"\b(?:root_ttr|capital_start_ratio|prompt_overlap_jaccard|discourse_marker_ratio)\b\s*(?:=|:|of|is)?\s*\d+(?:\.\d+)?|\bcurrently at \d+\.\d+\b",
     re.IGNORECASE,
@@ -341,12 +353,13 @@ def replace_sentence_ids_with_quotes(text: str, sentences: list[str]) -> str:
         # Match uppercase 'S<num>' explicitly or 'sentence <num>' (case-insensitive)
         full = m.group(0)
         if m.group(1) is not None:
-            # Ensure standalone 's7' only triggers when uppercase 'S' or prefixed with 'sentence' or '['
             if "sentence" not in full.lower() and "[" not in full and not re.search(r"\bS\d+\b", full):
                 return full
             idx = int(m.group(1))
-        else:
+        elif m.group(2) is not None:
             idx = int(m.group(2))
+        else:
+            idx = int(m.group(3))
         if 1 <= idx <= len(sentences):
             snippet = sentences[idx - 1].strip()
             if len(snippet) > 120:
@@ -602,7 +615,7 @@ def build_essay_facts(
             linkers_by_type[ltype] = type_hits
 
     prompt_tokens = {
-        w.lower() for w in WORD_RE.findall(prompt or "") if w.lower() not in STOPWORDS_MIN and len(w) > 2
+        w.lower() for w in WORD_RE.findall(prompt or "") if w.lower() not in _PROMPT_META_STOPWORDS and len(w) > 2
     }
     essay_words_alpha = [w for w in WORD_RE.findall(essay or "") if w.isalpha()]
     essay_tokens = [w.lower() for w in WORD_RE.findall(essay or "")]
