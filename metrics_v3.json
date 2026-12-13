@@ -3485,5 +3485,91 @@
         "ollama:qwen2.5:7b"
       ]
     }
+  },
+  "v3_dataset_retrain": {
+    "dataset": "ielts_writing_dataset_cleaned_v3 (1).csv -> data.csv",
+    "n_rows": 1265,
+    "confirmation_seeds_7_13_99": [
+      {
+        "experiment": "v2_confirmation",
+        "mae": 0.6424,
+        "mae_std": 0.0015,
+        "within_0_5": 63.6633,
+        "within_0_5_std": 0.2593,
+        "qwk": 0.572,
+        "qwk_std": 0.0081,
+        "mae_continuous": 0.654,
+        "t1_mae": 0.655,
+        "t1_within_0_5": 63.5,
+        "t1_qwk": 0.4207,
+        "t2_mae": 0.6325,
+        "t2_within_0_5": 63.79,
+        "t2_qwk": 0.609,
+        "low_mae": 1.0696,
+        "low_qwk": 0.1332,
+        "mid_mae": 0.5293,
+        "mid_qwk": 0.3739,
+        "high_mae": 0.9175,
+        "high_qwk": 0.0365,
+        "vs_v2_ci": {
+          "mae_imp_mean": 0.0,
+          "mae_imp_ci95": [
+            0.0,
+            0.0
+          ],
+          "mae_excludes_zero": false,
+          "qwk_imp_mean": 0.0,
+          "qwk_imp_ci95": [
+            0.0,
+            0.0
+          ],
+          "qwk_excludes_zero": false
+        }
+      },
+      {
+        "experiment": "v3_confirmation",
+        "mae": 0.5933,
+        "mae_std": 0.0048,
+        "within_0_5": 66.88,
+        "within_0_5_std": 0.4631,
+        "qwk": 0.6482,
+        "qwk_std": 0.0036,
+        "mae_continuous": 0.6038,
+        "t1_mae": 0.6305,
+        "t1_within_0_5": 64.8767,
+        "t1_qwk": 0.5032,
+        "t2_mae": 0.5639,
+        "t2_within_0_5": 68.4567,
+        "t2_qwk": 0.6974,
+        "low_mae": 0.9357,
+        "low_qwk": 0.1931,
+        "mid_mae": 0.5167,
+        "mid_qwk": 0.4194,
+        "high_mae": 0.7439,
+        "high_qwk": 0.0349,
+        "vs_v2_ci": {
+          "mae_imp_mean": 0.0491,
+          "mae_imp_ci95": [
+            0.032,
+            0.0673
+          ],
+          "mae_excludes_zero": true,
+          "qwk_imp_mean": 0.0762,
+          "qwk_imp_ci95": [
+            0.0597,
+            0.0929
+          ],
+          "qwk_excludes_zero": true
+        }
+      }
+    ],
+    "conformal_calibration": {
+      "verified_5fold_coverage": 0.8047,
+      "verified_mean_width": 1.5494
+    },
+    "offtopic_calibration": {
+      "dual_signal_matched_flagged_pct": 0.1876,
+      "dual_signal_wrong_flagged_pct": 97.7015
+    }
   }
 }
