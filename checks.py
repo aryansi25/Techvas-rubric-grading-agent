@@ -280,8 +280,8 @@ def build_conformal_table(
     if out_path is not None:
         with open(out_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, indent=2)
-    global _CONFORMAL_CACHE
-    _CONFORMAL_CACHE = payload
+        global _CONFORMAL_CACHE
+        _CONFORMAL_CACHE = payload
     return payload
 
 

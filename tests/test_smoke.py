@@ -27,12 +27,15 @@ import db
 import feedback
 import model as model_mod
 from checks import (
+    UNDER_MIN_WARNING_NOTE,
+    apply_under_length_guard,
     build_conformal_table,
     check_essay,
     compute_conformal_interval,
     load_conformal_table,
     load_offtopic_checker,
 )
+from error_detector import detect_errors, render_highlighted_essay_html
 from feedback import (
     CIRCUIT_BREAKER,
     OllamaCircuitBreaker,
@@ -43,6 +46,7 @@ from feedback import (
     generate_feedback,
     is_concrete_next_step,
     resolve_sentence_quote,
+    step_has_quote_or_issue,
     verify_quote_in_essay,
 )
 from model import MODEL_PATH, fit_baseline_pipeline, load as load_model, score as score_essay
@@ -394,6 +398,151 @@ class TestIeltsAppV2(unittest.TestCase):
         self.assertIn(f"n={expected['n']}", rendered)
         self.assertIn(f"{expected['empirical_coverage']*100:.1f}%", rendered)
         self.assertIn(f"{expected['mean_width']:.2f}", rendered)
+
+    def test_issue_detection_valid_offsets_and_html(self) -> None:
+        essay = (
+            "Urbanisation in EU cities reduces pollution.\n"
+            "However, the tabel shows that he go to work late yesterday and made bad mistake."
+        )
+        prompt = "Discuss urbanisation in EU cities."
+        for use_lt in (False, True):
+            rep = detect_errors(essay, prompt, use_language_tool=use_lt)
+            self.assertIn("issues_per_100_words", rep)
+            for it in rep["issues"]:
+                s, e = int(it["char_start"]), int(it["char_end"])
+                self.assertGreaterEqual(s, 0)
+                self.assertLessEqual(e, len(essay))
+                self.assertEqual(essay[s:e], it["error_text"])
+                self.assertIn(it["category"], {"spelling", "grammar", "punctuation", "style"})
+                self.assertNotIn(it["error_text"], {"Urbanisation", "EU"})
+            html_out = render_highlighted_essay_html(essay, rep["issues"])
+            self.assertIn("Urbanisation", html_out)
+        # Fallback must explicitly report grammar_available=False and find 'tabel'
+        fb_rep = detect_errors(essay, prompt, use_language_tool=False)
+        self.assertFalse(fb_rep["grammar_available"])
+        self.assertTrue(any(it["error_text"] == "tabel" for it in fb_rep["issues"]))
+
+    def test_no_quote_reused_across_criteria_and_no_s_ids(self) -> None:
+        essay = (
+            "Public transport reduces emissions across major urban centres.\n\n"
+            "Moreover, buses and trams move commuters efficiently during peak hours. "
+            "Consequently, cities experience less gridlock when authorities fund rail networks.\n\n"
+            "Nevertheless, outer suburbs still require reliable feeder services. "
+            "For example, electric shuttles connect residential areas to metro stations.\n\n"
+            "In conclusion, investing in clean transit provides clear long-term advantages."
+        )
+        prompt = "Governments should invest more in public transport than building new roads."
+        checks = check_essay(essay, prompt, 2, 7.0, checker=self.checker)
+
+        # 1) Template fallback check
+        t_fb = build_template_feedback(essay, prompt, 2, 7.0, checks)
+        t_gaps = [c["quoted_gap"] for c in t_fb["criteria"].values() if c["quoted_gap"] != "no specific gap found"]
+        self.assertEqual(len(t_gaps), len(set(t_gaps)))
+        for c in t_fb["criteria"].values():
+            self.assertNotRegex(c["fix"], r"\bS\d+\b")
+        for ns in t_fb["next_steps"]:
+            self.assertNotRegex(ns, r"\bS\d+\b")
+
+        # 2) Mocked Ollama tries duplicate gap_sentence_id=2 + raw S-IDs + unitless root_ttr + identical bands
+        import json as _json
+
+        mock_crit_json = _json.dumps(
+            {
+                "band": 7.0,
+                "strength_sentence_id": 1,
+                "gap_sentence_id": 2,
+                "fix": "Expand the idea in S2 and address root_ttr=12.66 (currently at 12.66).",
+                "next_step": "Reach the 250-word minimum.",
+            }
+        )
+        mock_regen_json = _json.dumps(
+            {
+                "next_steps": [
+                    'Add rural case studies after "Public transport reduces emissions across major urban centres."',
+                    'Expand the shuttle example in "electric shuttles connect residential areas to metro stations."',
+                    "Practice writing more.",
+                ]
+            }
+        )
+        side_effects = [mock_crit_json, mock_crit_json, mock_crit_json, mock_crit_json, mock_regen_json]
+        with patch("feedback._call_ollama_once", side_effect=side_effects):
+            fb = generate_feedback(essay, prompt, 2, 7.0, checks)
+
+        self.assertIn("criterion bands are unvalidated", fb["disclaimer"].lower())
+        used_gaps = [c["quoted_gap"] for c in fb["criteria"].values() if c["quoted_gap"] != "no specific gap found"]
+        self.assertEqual(len(used_gaps), len(set(used_gaps)))
+        for c in fb["criteria"].values():
+            self.assertNotRegex(c["fix"], r"\bS\d+\b")
+            self.assertNotIn("12.66", c["fix"])
+            self.assertNotIn("root_ttr", c["fix"])
+        for ns in fb["next_steps"]:
+            self.assertNotRegex(ns, r"\bS\d+\b")
+            self.assertNotIn("12.66", ns)
+
+        facts = build_essay_facts(essay, prompt, 2, 7.0, checks)
+        backed = sum(1 for ns in fb["next_steps"] if step_has_quote_or_issue(ns, facts["sentences"], facts))
+        self.assertGreaterEqual(backed, 2)
+
+    def test_half_band_profile_averages_to_overall_with_spread(self) -> None:
+        essay = (
+            "Public transport is good for people. Yesterday they goes to school by bus and the tabel was empty. " * 6
+        )
+        prompt = "Discuss public transport."
+        checks = check_essay(essay, prompt, 2, 6.0, checker=self.checker)
+        facts = build_essay_facts(
+            essay,
+            prompt,
+            2,
+            6.0,
+            checks,
+            issues_report={
+                "grammar_available": True,
+                "issues": [
+                    {"sentence_index": 1, "error_text": "goes", "category": "grammar", "suggested_fix": "went", "message": ""},
+                    {"sentence_index": 2, "error_text": "goes", "category": "grammar", "suggested_fix": "went", "message": ""},
+                    {"sentence_index": 1, "error_text": "tabel", "category": "spelling", "suggested_fix": "table", "message": ""},
+                ],
+            },
+        )
+        aligned = align_criterion_bands([6.0, 6.0, 6.0, 6.0], 6.0, facts=facts)
+        self.assertGreater(len(set(aligned)), 1)
+        for b in aligned:
+            self.assertEqual(round(b * 2.0) / 2.0, b)
+            self.assertGreaterEqual(b, 5.0)
+            self.assertLessEqual(b, 7.0)
+        self.assertEqual(round((sum(aligned) / 4.0) * 2.0) / 2.0, 6.0)
+
+    def test_under_length_guard_behavior(self) -> None:
+        # Sub-minimum Task 2 (230 words < 250) predicted 8.0 -> capped to 6.5
+        g_230, raw_230, applied_230 = apply_under_length_guard(8.0, 230, 2)
+        self.assertTrue(applied_230)
+        self.assertEqual(raw_230, 8.0)
+        self.assertEqual(g_230, 6.5)
+
+        # Sub-minimum Task 1 (120 words < 150) predicted 5.5 -> unchanged
+        g_120, _, applied_120 = apply_under_length_guard(5.5, 120, 1)
+        self.assertFalse(applied_120)
+        self.assertEqual(g_120, 5.5)
+
+        # At/above minimum Task 2 (260 words >= 250) predicted 8.0 -> unchanged
+        g_260, _, applied_260 = apply_under_length_guard(8.0, 260, 2)
+        self.assertFalse(applied_260)
+        self.assertEqual(g_260, 8.0)
+
+        short_essay = "Urban transit helps cities reduce emissions and congestion daily. " * 20  # 180 words < 250
+        chk = check_essay(
+            short_essay,
+            "Discuss public transport.",
+            2,
+            6.5,
+            checker=self.checker,
+            raw_predicted_band=6.5,
+            raw_uncapped_band=8.0,
+            under_min_cap_applied=True,
+        )
+        self.assertTrue(chk["under_min_words"])
+        self.assertTrue(chk["under_min_cap_applied"])
+        self.assertEqual(chk["under_min_note"], UNDER_MIN_WARNING_NOTE)
 
 
 if __name__ == "__main__":
