@@ -755,6 +755,26 @@ def fit_v3_lm_3enc_model(
     )
     calibrator = IsotonicRegression(y_min=0.0, y_max=9.0, out_of_bounds="clip").fit(oof_stack, y)
 
+    import hashlib
+
+    conf_summary: dict[str, Any] = {}
+    conf_path = Path(__file__).parent / "phase7_2_confirmation.json"
+    if conf_path.exists():
+        with open(conf_path, encoding="utf-8") as f:
+            for item in json.load(f).get("summaries", []):
+                if item.get("experiment") == "v3_confirmation":
+                    conf_summary = item
+                    break
+
+    audit_summary: dict[str, Any] = {}
+    audit_path = Path(__file__).parent / "phase7_1_leakage_audit.json"
+    if audit_path.exists():
+        with open(audit_path, encoding="utf-8") as f:
+            for item in json.load(f).get("summaries", []):
+                if item.get("experiment") == "v3_corrected_nested":
+                    audit_summary = item
+                    break
+
     p2_summary: dict[str, Any] = {}
     if PHASE2_SELECTED_PATH.exists():
         with open(PHASE2_SELECTED_PATH, encoding="utf-8") as f:
@@ -764,20 +784,47 @@ def fit_v3_lm_3enc_model(
                     p2_summary = item
                     break
 
+    data_file = Path(__file__).parent / "data.csv"
+    data_sha256 = hashlib.sha256(data_file.read_bytes()).hexdigest()[:16] if data_file.exists() else "unknown"
+
     provenance = {
         "blend_weight_w": "meta_ridge_1d_stack",
         "blend_cv_mae_curve": {},
         "branch_config": "lm_3enc_stack",
         "tail_model_adopted": False,
-        "calibration": {"method": "isotonic_oof", "applied": True},
+        "calibration": {"method": "isotonic_oof_nested_inner", "applied": True},
+        "trained_on": {
+            "dataset": "data.csv (full merged pool; train + test_ids.csv combined)",
+            "n_rows": int(len(df_all)),
+            "n_prompts": int(df_all["Prompt"].nunique()),
+            "task_1_count": int((tasks == 1).sum()),
+            "task_2_count": int((tasks == 2).sum()),
+            "data_sha256_16": data_sha256,
+            "reported_estimate_note": "Full-data production weights; reported accuracy uses out-of-sample confirmation CV, never in-sample fit.",
+        },
+        "reported_estimate_source": "phase7_2_confirmation_seeds_7_13_99",
         "cv_mean_std": {
-            "experiment": "lm_3enc_stack",
-            "mae_mean": p2_summary.get("mae", 0.6002),
-            "mae_std": p2_summary.get("mae_std", 0.0043),
-            "within_0_5_mean": p2_summary.get("within_0_5", 66.51),
-            "qwk_mean": p2_summary.get("qwk", 0.6384),
-            "qwk_std": p2_summary.get("qwk_std", 0.0056),
-            "vs_v2_ci": p2_summary.get("vs_v2_ci", {}),
+            "experiment": "v3_confirmation",
+            "mae_mean": conf_summary.get("mae", 0.5888),
+            "mae_std": conf_summary.get("mae_std", 0.0005),
+            "within_0_5_mean": conf_summary.get("within_0_5", 67.59),
+            "within_0_5_std": conf_summary.get("within_0_5_std", 0.485),
+            "qwk_mean": conf_summary.get("qwk", 0.647),
+            "qwk_std": conf_summary.get("qwk_std", 0.001),
+            "t1_mae": conf_summary.get("t1_mae", 0.6275),
+            "t1_qwk": conf_summary.get("t1_qwk", 0.5015),
+            "t2_mae": conf_summary.get("t2_mae", 0.5582),
+            "t2_qwk": conf_summary.get("t2_qwk", 0.6968),
+            "low_mae": conf_summary.get("low_mae", 0.9659),
+            "mid_mae": conf_summary.get("mid_mae", 0.5081),
+            "high_mae": conf_summary.get("high_mae", 0.737),
+            "vs_v2_ci": conf_summary.get("vs_v2_ci", {}),
+        },
+        "leak_free_selection_cv": {
+            "experiment": "v3_corrected_nested_seeds_42_101_2026",
+            "mae": audit_summary.get("mae", 0.5942),
+            "within_0_5": audit_summary.get("within_0_5", 66.56),
+            "qwk": audit_summary.get("qwk", 0.6365),
         },
         "test_metrics": p2_summary.get("extra_test_ids_fold", {}),
         "timestamp": datetime.now(timezone.utc).isoformat(),
