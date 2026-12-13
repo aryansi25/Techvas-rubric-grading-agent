@@ -25,6 +25,12 @@ OFFTOPIC_ARTIFACT_PATH = Path(__file__).parent / "offtopic_checker.joblib"
 CHECKS_CALIBRATION_PATH = Path(__file__).parent / "checks_calibration.json"
 CONFORMAL_CALIBRATION_PATH = Path(__file__).parent / "conformal_calibration.json"
 
+# Phase 8.5 CV-selected under-length cap (prevents polished sub-minimum essays from scoring 7.5-8.0)
+UNDER_MIN_BAND_CAP = 6.5
+UNDER_MIN_WARNING_NOTE = (
+    "Under-length essays are usually penalised on Task Response; the model may overestimate."
+)
+
 _CONFORMAL_CACHE: dict[str, Any] | None = None
 
 
@@ -329,6 +335,23 @@ def compute_conformal_interval(
     }
 
 
+def apply_under_length_guard(
+    raw_predicted_band: float,
+    word_count: int,
+    task: int,
+    cap: float = UNDER_MIN_BAND_CAP,
+) -> tuple[float, float, bool]:
+    """Apply Phase 8.5 CV-selected cap when an essay is under the IELTS task word minimum.
+
+    Returns (guarded_continuous_band, original_raw_band, cap_applied).
+    """
+    raw = float(np.clip(raw_predicted_band, 0.0, 9.0))
+    min_words = 150 if int(task) == 1 else 250
+    if int(word_count) < min_words and raw > float(cap):
+        return float(cap), raw, True
+    return raw, raw, False
+
+
 def check_essay(
     essay: str,
     prompt: str,
@@ -337,6 +360,8 @@ def check_essay(
     checker: dict[str, Any] | None = None,
     raw_predicted_band: float | None = None,
     conformal_table: dict[str, Any] | None = None,
+    raw_uncapped_band: float | None = None,
+    under_min_cap_applied: bool = False,
 ) -> dict[str, Any]:
     """Compute rule-based checks, flags, split-conformal likely range, and calibrated confidence."""
     feats = extract_text_features(essay, prompt, task)
@@ -386,6 +411,9 @@ def check_essay(
         "word_count": word_count,
         "min_words": min_words,
         "under_min_words": under_min_words,
+        "under_min_note": UNDER_MIN_WARNING_NOTE if under_min_words else None,
+        "under_min_cap_applied": bool(under_min_cap_applied),
+        "raw_ml_band": round(float(raw_uncapped_band), 3) if raw_uncapped_band is not None else None,
         "off_topic": off_topic,
         "prompt_similarity": round(sim, 4),
         "off_topic_threshold": round(threshold, 4),

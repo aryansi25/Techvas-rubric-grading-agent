@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel
 
-from checks import check_essay, load_offtopic_checker
+from checks import apply_under_length_guard, check_essay, load_offtopic_checker
 from db import (
     compute_cache_key,
     get_cached_embedding,
@@ -138,10 +138,12 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
             emb_pre = encode_essays_chunked([req.essay], [req.task], model.get("mpnet_model_name"))
             save_cached_embedding(req.essay, req.task, emb_pre[0])
 
-    raw_pred = predict_frozen_batch(
+    raw_pred = float(predict_frozen_batch(
         model, [req.essay], [req.prompt], [req.task], X_emb_precomputed=emb_pre, apply_calibration=True
-    )[0]
-    overall = float(round_to_half_band(raw_pred))
+    )[0])
+    wc_essay = len(WORD_RE.findall(req.essay or ""))
+    guarded_pred, raw_uncapped, cap_applied = apply_under_length_guard(raw_pred, wc_essay, req.task)
+    overall = float(round_to_half_band(guarded_pred))
     issues_report = _get_or_detect_issues(req.essay, req.prompt)
     check_res = check_essay(
         req.essay,
@@ -149,7 +151,9 @@ def _score_with_cache(req: ScoreRequest) -> dict[str, Any]:
         req.task,
         overall,
         checker=STATE.get("checker"),
-        raw_predicted_band=float(raw_pred),
+        raw_predicted_band=float(guarded_pred),
+        raw_uncapped_band=raw_uncapped,
+        under_min_cap_applied=cap_applied,
     )
     record_id = save_score_record(
         input_hash=input_hash,

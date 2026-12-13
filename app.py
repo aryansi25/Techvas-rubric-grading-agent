@@ -12,7 +12,7 @@ import requests
 import streamlit as st
 from dotenv import load_dotenv
 
-from checks import check_essay, load_offtopic_checker
+from checks import UNDER_MIN_WARNING_NOTE, apply_under_length_guard, check_essay, load_offtopic_checker
 from db import (
     compute_cache_key,
     get_cached_embedding,
@@ -123,12 +123,21 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
             emb_pre = encode_essays_chunked([essay], [int(task)], model.get("mpnet_model_name"))
             save_cached_embedding(essay, int(task), emb_pre[0])
 
-    raw_pred = predict_frozen_batch(
+    raw_pred = float(predict_frozen_batch(
         model, [essay], [prompt], [int(task)], X_emb_precomputed=emb_pre, apply_calibration=True
-    )[0]
-    overall = float(round_to_half_band(raw_pred))
+    )[0])
+    wc_essay = len(WORD_RE.findall(essay or ""))
+    guarded_pred, raw_uncapped, cap_applied = apply_under_length_guard(raw_pred, wc_essay, int(task))
+    overall = float(round_to_half_band(guarded_pred))
     check_res = check_essay(
-        essay, prompt, task, overall, checker=checker, raw_predicted_band=float(raw_pred)
+        essay,
+        prompt,
+        task,
+        overall,
+        checker=checker,
+        raw_predicted_band=float(guarded_pred),
+        raw_uncapped_band=raw_uncapped,
+        under_min_cap_applied=cap_applied,
     )
     issues_report = get_cached_issues(essay)
     if issues_report is None:
@@ -383,6 +392,13 @@ def main() -> None:
                 st.warning("Quality & Validity Flags: " + " | ".join(flags))
             else:
                 st.success("No length, off-topic, or punctuation flags triggered.")
+
+            if checks.get("under_min_words"):
+                cap_note = ""
+                if checks.get("under_min_cap_applied") and checks.get("raw_ml_band") is not None:
+                    raw_half = round(float(checks["raw_ml_band"]) * 2.0) / 2.0
+                    cap_note = f" (Capped from unguarded ML band {raw_half:.1f} to {score_data['overall']:.1f}.)"
+                st.warning((checks.get("under_min_note") or UNDER_MIN_WARNING_NOTE) + cap_note)
 
             st.caption(score_data.get("disclaimer", ""))
 
