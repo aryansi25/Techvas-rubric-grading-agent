@@ -193,6 +193,7 @@ def _run_feedback_job(
             task=req.task,
             overall_band=score_info["overall"],
             checks=score_info["checks"],
+            issues_report=score_info.get("issues_report"),
         )
         save_feedback_record(
             input_hash=score_info["input_hash"],
@@ -302,6 +303,7 @@ def feedback_endpoint(
         task=req.task,
         overall_band=score_info["overall"],
         checks=score_info["checks"],
+        issues_report=score_info.get("issues_report"),
     )
     save_feedback_record(
         input_hash=input_hash,

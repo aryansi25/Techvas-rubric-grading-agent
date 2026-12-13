@@ -211,7 +211,14 @@ def _feedback_via_backend_or_local(task: int, prompt: str, essay: str, score_dat
             "feedback": cached,
         }
 
-    fb = generate_feedback(essay=essay, prompt=prompt, task=task, overall_band=overall, checks=check_res)
+    fb = generate_feedback(
+        essay=essay,
+        prompt=prompt,
+        task=task,
+        overall_band=overall,
+        checks=check_res,
+        issues_report=score_data.get("issues_report"),
+    )
     save_feedback_record(
         input_hash=input_hash,
         task=task,

@@ -248,6 +248,56 @@ def _split_sentences(essay: str) -> list[str]:
     return sents
 
 
+_LINKER_TYPES: dict[str, tuple[str, ...]] = {
+    "addition": ("moreover", "furthermore", "additionally", "in addition", "also", "besides"),
+    "contrast": ("however", "nevertheless", "nonetheless", "although", "whereas", "while", "conversely", "on the other hand", "despite"),
+    "cause_effect": ("therefore", "consequently", "thus", "hence", "as a result", "because", "since"),
+    "example": ("for example", "for instance", "such as", "to illustrate"),
+    "sequence_conclusion": ("firstly", "secondly", "finally", "meanwhile", "in conclusion", "to conclude", "to sum up", "overall", "in summary"),
+}
+
+_COMPLEX_CLAUSE_RE = re.compile(
+    r"\b(?:which|that|who|whom|whose|although|though|even though|whereas|while|because|since|unless|until|whenever|despite|if)\b",
+    re.IGNORECASE,
+)
+_VAGUE_LEX_WORDS = {
+    "good", "bad", "big", "small", "nice", "thing", "things", "very", "really", "lot", "lots", "many", "people", "make", "get",
+}
+
+
+def _compute_uncommon_word_pct(words: list[str]) -> float:
+    """Return % of content words with Zipf frequency < 4.5 (plain uncommon vocabulary %)."""
+    if not words:
+        return 0.0
+    try:
+        from wordfreq import zipf_frequency
+    except Exception:
+        return round(sum(1 for w in words if len(w) >= 7) / len(words) * 100.0, 1)
+    content = [w.lower() for w in words if w.isalpha() and len(w) > 2 and w.lower() not in STOPWORDS_MIN]
+    if not content:
+        return 0.0
+    uncommon = sum(1 for w in content if zipf_frequency(w, "en") < 4.5)
+    return round(uncommon / len(content) * 100.0, 1)
+
+
+def _norm_gap_key(text: str | None) -> str:
+    return normalize_for_quote_match(text or "").lower()
+
+
+def _pick_unused_sent(
+    candidate_ids: list[int],
+    sentences: list[str],
+    used_gaps: set[str],
+    essay: str,
+) -> str | None:
+    for sid in candidate_ids:
+        if 1 <= sid <= len(sentences):
+            q = verify_quote_in_essay(sentences[sid - 1], essay) or sentences[sid - 1]
+            if _norm_gap_key(q) and _norm_gap_key(q) not in used_gaps:
+                return q
+    return None
+
+
 def build_template_feedback(
     essay: str,
     prompt: str,
@@ -255,177 +305,154 @@ def build_template_feedback(
     overall_band: float,
     checks: dict[str, Any],
     reason: str = "Ollama unavailable; using template feedback from text features.",
+    issues_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Template feedback built from text features. Criterion bands are NOT shown in template mode."""
-    feats = extract_text_features(essay, prompt, task)
-    word_count = int(feats[0])
-    paragraph_count = int(feats[3])
-    avg_sentence_len = float(feats[5])
-    std_sentence_len = float(feats[6])
-    root_ttr = float(feats[8])
-    long_word_ratio = float(feats[9])
-    capital_start_ratio = float(feats[12])
-    discourse_marker_ratio = float(feats[13])
-    prompt_overlap = float(feats[15])
-
+    """Template feedback built from verified per-criterion evidence. Criterion bands stay hidden."""
+    facts = build_essay_facts(essay, prompt, task, overall_band, checks, issues_report=issues_report)
     labels = _criterion_labels(task, is_estimate=False)
-    min_words = 150 if int(task) == 1 else 250
-    sentences = _split_sentences(essay)
+    sentences = facts["sentences"]
+    used_gaps: set[str] = set()
 
-    prompt_tokens = {
-        w.lower() for w in WORD_RE.findall(prompt or "") if w.lower() not in STOPWORDS_MIN and len(w) > 2
-    }
-    essay_tokens = [w.lower() for w in WORD_RE.findall(essay or "")]
-    essay_token_counts = Counter(w for w in essay_tokens if w not in STOPWORDS_MIN and len(w) > 3)
+    def _claim_gap(cand_ids: list[int], has_evidence: bool) -> str:
+        if not has_evidence or not sentences:
+            return "no specific gap found"
+        q = _pick_unused_sent(cand_ids, sentences, used_gaps, essay)
+        if not q:
+            return "no specific gap found"
+        used_gaps.add(_norm_gap_key(q))
+        return q
 
-    spell = _get_spellchecker()
-    misspelled: list[str] = []
-    if spell is not None:
-        alpha_words = [w.lower() for w in WORD_RE.findall(essay or "") if w.isalpha() and len(w) > 2]
-        unknown = spell.unknown(alpha_words)
-        misspelled = sorted(w for w in unknown if w not in prompt_tokens)[:8]
+    def _strength(cand_ids: list[int], default_idx: int = 0) -> str | None:
+        for sid in cand_ids:
+            if 1 <= sid <= len(sentences):
+                return verify_quote_in_essay(sentences[sid - 1][:180], essay) or sentences[sid - 1][:180]
+        if sentences:
+            idx = min(default_idx, len(sentences) - 1)
+            return verify_quote_in_essay(sentences[idx][:180], essay) or sentences[idx][:180]
+        return None
 
-    def _sent_prompt_score(s: str) -> float:
-        toks = {w.lower() for w in WORD_RE.findall(s)}
-        return len(toks & prompt_tokens) / max(len(toks), 1)
-
-    def _sent_discourse_score(s: str) -> int:
-        low = s.lower()
-        return sum(1 for m in DISCOURSE_MARKERS if re.search(r"\b" + re.escape(m) + r"\b", low))
-
-    def _sent_lexical_score(s: str) -> float:
-        ws = [w for w in WORD_RE.findall(s) if w.isalpha()]
-        if not ws:
-            return 0.0
-        return sum(1 for w in ws if len(w) >= 7) / len(ws)
-
-    def _sent_words(s: str) -> int:
-        return len(WORD_RE.findall(s))
-
-    best_task_sent = max(sentences, key=_sent_prompt_score) if sentences else None
-    worst_task_sent = min(sentences, key=_sent_prompt_score) if len(sentences) > 1 else best_task_sent
+    # 1. Task Achievement / Response
+    tr_ev = facts["criterion_evidence"]["task_criterion"]
     if checks.get("under_min_words"):
-        task_fix = (
-            f"Expand your response from {word_count} words to at least {min_words} words with concrete supporting details."
-        )
-    elif checks.get("off_topic"):
-        missing_terms = sorted(prompt_tokens - set(essay_tokens))[:5]
-        terms_hint = f" (e.g., {', '.join(missing_terms)})" if missing_terms else ""
-        task_fix = f"Directly address the prompt's core terms{terms_hint} in your thesis and topic sentences."
+        task_fix = f"Expand your response from {facts['word_count']} words to at least {facts['min_words']} words with concrete supporting details."
+    elif checks.get("off_topic") or tr_ev["missing_prompt_terms"]:
+        terms_hint = ", ".join(tr_ev["missing_prompt_terms"][:4])
+        task_fix = f"Address unaddressed prompt terms ({terms_hint}) directly in a clear topic sentence." if terms_hint else "Address all parts of the prompt explicitly."
+    elif int(task) == 1 and not tr_ev["has_overview"]:
+        task_fix = "Add an explicit overall trend summary ('Overall, ...') highlighting the main comparison without every minor figure."
+    elif int(task) == 2 and not tr_ev["has_position"]:
+        task_fix = "State your position explicitly in the introduction and reinforce it in the conclusion."
     else:
         task_fix = (
-            "Highlight an explicit overview of main trends and support comparisons with specific figures."
+            "Check that key chart comparisons support your overview with exact numbers."
             if int(task) == 1
-            else "Ensure every body paragraph develops one clear reason tied back to your main thesis."
+            else "Develop each body paragraph with one specific example tied directly back to your position."
         )
-
-    cohesive_sent = max(sentences, key=_sent_discourse_score) if sentences else None
-    long_or_runon = max(sentences, key=_sent_words) if sentences else None
-    cc_fix = (
-        f"Organize the response into clear paragraphs (detected {paragraph_count} paragraph break(s)) with varied linking expressions."
-        if (paragraph_count < 3 and "\n" in essay) or discourse_marker_ratio < 0.2
-        else "Keep one central idea per paragraph and vary transitions rather than repeating formulaic openers."
+    tr_has_gap = bool(
+        checks.get("under_min_words")
+        or checks.get("off_topic")
+        or bool(tr_ev["missing_prompt_terms"])
+        or (int(task) == 1 and not tr_ev["has_overview"])
+        or (int(task) == 2 and (not tr_ev["has_position"] or not tr_ev["has_examples"]))
     )
 
-    rich_lex_sent = max(sentences, key=_sent_lexical_score) if sentences else None
-    repeat_or_spell_sent = None
-    if misspelled:
-        for s in sentences:
-            low_words = {w.lower() for w in WORD_RE.findall(s)}
-            if any(m in low_words for m in misspelled):
-                repeat_or_spell_sent = s
-                break
-    if repeat_or_spell_sent is None:
-        top_repeats = [w for w, c in essay_token_counts.most_common(3) if c >= 4]
-        if top_repeats:
-            for s in sentences:
-                if top_repeats[0] in s.lower():
-                    repeat_or_spell_sent = s
-                    break
-        if repeat_or_spell_sent is None and sentences:
-            repeat_or_spell_sent = min(sentences, key=_sent_lexical_score)
-
-    if misspelled:
-        lr_fix = f"Fix spelling and word forms (check: {', '.join(misspelled[:4])}) and replace repeated words with precise synonyms."
-    elif root_ttr < 7.0 or long_word_ratio < 0.2:
-        lr_fix = "Increase lexical variety using topic-specific vocabulary and natural collocations."
+    # 2. Coherence & Cohesion
+    cc_ev = facts["criterion_evidence"]["coherence_and_cohesion"]
+    missing_cc_types = [t for t in ("addition", "contrast", "cause_effect", "example") if not cc_ev["linkers_by_type"].get(t)]
+    if cc_ev["paragraph_count"] < 3:
+        cc_fix = f"Separate the essay into 4 clear paragraphs with line breaks (only {cc_ev['paragraph_count']} paragraph block detected) and open each body paragraph with a topic sentence."
+    elif missing_cc_types:
+        cc_fix = f"Balance transitions across paragraphs by using {', '.join(missing_cc_types[:2])} linkers rather than repeating a single connector type."
+    elif facts["long_sentence_ids"]:
+        cc_fix = "Break overly dense sentences into clearer logical steps so each sentence advances one idea."
     else:
-        lr_fix = "Check word precision and academic register so less-common vocabulary fits naturally."
+        cc_fix = "No major cohesion gap detected; ensure each paragraph opens with a clear topic sentence."
+    cc_has_gap = bool(cc_ev["paragraph_count"] < 3 or missing_cc_types or facts["long_sentence_ids"])
 
-    well_formed = [
-        s for s in sentences
-        if s and s[0].isupper() and s[-1] in ".!?" and 10 <= _sent_words(s) <= 32
-    ]
-    gram_strength_sent = well_formed[0] if well_formed else (sentences[0] if sentences else None)
-    weak_gram = [
-        s for s in sentences
-        if (s and not s[0].isupper()) or _sent_words(s) > 35 or (s and s[-1] not in ".!?")
-    ]
-    gram_gap_sent = weak_gram[0] if weak_gram else (long_or_runon if len(sentences) > 1 else None)
-
-    if capital_start_ratio < 0.85:
-        gra_fix = "Start every sentence with a capital letter and verify end punctuation across paragraphs."
-    elif std_sentence_len < 4.0:
-        gra_fix = f"Vary sentence structure (current std dev {std_sentence_len:.1f} words) by mixing concise claims with complex clauses."
+    # 3. Lexical Resource
+    lr_ev = facts["criterion_evidence"]["lexical_resource"]
+    if lr_ev["spelling_issues"]:
+        toks = ", ".join(sorted({it["error_text"] for it in lr_ev["spelling_issues"]})[:4])
+        lr_fix = f"Correct flagged spelling issues ({toks}) and replace repeated words with natural collocations."
+    elif lr_ev["repeated_content_words"]:
+        reps = ", ".join(f"'{w}' ({c}x)" for w, c in lr_ev["repeated_content_words"][:3])
+        lr_fix = f"Replace repeated content words ({reps}) with precise synonyms and natural collocations."
+    elif lr_ev["uncommon_word_pct"] < 15.0:
+        lr_fix = f"Only {lr_ev['uncommon_word_pct']:.1f}% of content words are uncommon; upgrade general words with topic-specific collocations."
     else:
-        gra_fix = f"Split overly long sentences (average {avg_sentence_len:.1f} words/sentence) and proofread articles and agreement."
+        lr_fix = "Vocabulary range looks balanced; refine collocations so formal phrasing stays natural."
+    lr_has_gap = bool(lr_ev["spelling_issues"] or lr_ev["repeated_content_words"] or lr_ev["uncommon_word_pct"] < 15.0)
 
-    def _clip_quote(q: str | None) -> str | None:
-        if not q:
-            return None
-        return verify_quote_in_essay(q[:180], essay)
+    # 4. Grammatical Range & Accuracy
+    gra_ev = facts["criterion_evidence"]["grammatical_range_and_accuracy"]
+    if gra_ev["grammar_issues"]:
+        first_g = gra_ev["grammar_issues"][0]
+        sugg = f" -> '{first_g['suggested_fix']}'" if first_g.get("suggested_fix") else ""
+        gra_fix = f"Fix grammar/punctuation issue '{first_g['error_text']}'{sugg} and review subject-verb agreement across sentences."
+    elif gra_ev["complex_clause_count"] < max(2, facts["sentence_count"] // 3):
+        gra_fix = f"Only {gra_ev['complex_clause_count']} complex/subordinate clauses detected across {facts['sentence_count']} sentences; add 'although/whereas/which' clauses."
+    elif facts["std_sentence_len"] < 4.0:
+        gra_fix = f"Vary sentence lengths (spread {facts['std_sentence_len']:.1f} words around {facts['avg_sentence_len']:.1f}-word average) by combining short clauses."
+    else:
+        gra_fix = "No major grammar gap flagged; proofread punctuation and verb tense consistency."
+    gra_has_gap = bool(gra_ev["grammar_issues"] or gra_ev["lowercase_start_ids"] or facts["std_sentence_len"] < 4.0 or gra_ev["complex_clause_count"] < 2)
 
-    # Criterion bands are intentionally None in template mode
+    cand_s = facts["criterion_candidates"]
     criteria = {
         "task_criterion": {
             "label": labels["task_criterion"],
             "band": None,
             "is_estimate": False,
-            "quoted_strength": _clip_quote(best_task_sent) if not checks.get("off_topic") else None,
-            "quoted_gap": _clip_quote(worst_task_sent),
+            "quoted_strength": _strength(cand_s["task_criterion"]["strength"], 0) if not checks.get("off_topic") else None,
+            "quoted_gap": _claim_gap(cand_s["task_criterion"]["gap"], tr_has_gap),
             "fix": task_fix,
         },
         "coherence_and_cohesion": {
             "label": labels["coherence_and_cohesion"],
             "band": None,
             "is_estimate": False,
-            "quoted_strength": _clip_quote(cohesive_sent) if _sent_discourse_score(cohesive_sent or "") > 0 else _clip_quote(sentences[0] if sentences else None),
-            "quoted_gap": _clip_quote(long_or_runon) if (_sent_words(long_or_runon or "") > 32 or paragraph_count < 3) else None,
+            "quoted_strength": _strength(cand_s["coherence_and_cohesion"]["strength"], 1),
+            "quoted_gap": _claim_gap(cand_s["coherence_and_cohesion"]["gap"], cc_has_gap),
             "fix": cc_fix,
         },
         "lexical_resource": {
             "label": labels["lexical_resource"],
             "band": None,
             "is_estimate": False,
-            "quoted_strength": _clip_quote(rich_lex_sent),
-            "quoted_gap": _clip_quote(repeat_or_spell_sent),
+            "quoted_strength": _strength(cand_s["lexical_resource"]["strength"], 2),
+            "quoted_gap": _claim_gap(cand_s["lexical_resource"]["gap"], lr_has_gap),
             "fix": lr_fix,
         },
         "grammatical_range_and_accuracy": {
             "label": labels["grammatical_range_and_accuracy"],
             "band": None,
             "is_estimate": False,
-            "quoted_strength": _clip_quote(gram_strength_sent),
-            "quoted_gap": _clip_quote(gram_gap_sent),
+            "quoted_strength": _strength(cand_s["grammatical_range_and_accuracy"]["strength"], 3),
+            "quoted_gap": _claim_gap(cand_s["grammatical_range_and_accuracy"]["gap"], gra_has_gap),
             "fix": gra_fix,
         },
     }
 
     next_steps: list[str] = []
-    if checks.get("under_min_words"):
-        next_steps.append(f"Reach the {min_words}-word minimum (currently {word_count} words) to avoid length penalties.")
-    if checks.get("off_topic") or prompt_overlap < 0.06:
-        next_steps.append("Include key prompt concepts explicitly in your introduction and each body paragraph.")
-    if misspelled:
-        next_steps.append(f"Proofread spelling carefully (flagged tokens include: {', '.join(misspelled[:4])}).")
-    if paragraph_count < 4 and "\n" in essay:
-        next_steps.append(f"Structure the essay into 4 balanced paragraphs (currently {paragraph_count} detected).")
-    if len(next_steps) < 3:
-        next_steps.append(f"Aim for varied sentence lengths (current std dev {std_sentence_len:.1f} words) using subordinate clauses.")
-    if len(next_steps) < 3:
-        next_steps.append("Replace repeated general vocabulary with precise collocations and formal academic phrasing.")
-    if len(next_steps) < 3:
-        next_steps.append("Do a final pass for punctuation, capitalization, and subject-verb agreement.")
+    if lr_ev["spelling_issues"]:
+        it0 = lr_ev["spelling_issues"][0]
+        fix_s = f" -> '{it0['suggested_fix']}'" if it0.get("suggested_fix") else ""
+        next_steps.append(f"Correct spelling flag '{it0['error_text']}'{fix_s} and verify UK/US consistency.")
+    if gra_ev["grammar_issues"]:
+        g0 = gra_ev["grammar_issues"][0]
+        fix_s = f" (try '{g0['suggested_fix']}')" if g0.get("suggested_fix") else ""
+        next_steps.append(f"Resolve grammar/punctuation issue '{g0['error_text']}'{fix_s} in \"{sentences[min(g0['sentence_id']-1, len(sentences)-1)][:90]}\".")
+    if lr_ev["repeated_content_words"]:
+        w0, c0 = lr_ev["repeated_content_words"][0]
+        next_steps.append(f"Replace '{w0}' (used {c0} times) with varied academic synonyms across body paragraphs.")
+    if tr_ev["missing_prompt_terms"]:
+        next_steps.append(f"Directly address missing prompt concepts ({', '.join(tr_ev['missing_prompt_terms'][:3])}) in your thesis or overview.")
+    if cc_ev["paragraph_count"] < 3:
+        next_steps.append("Organize ideas into 4 clear paragraphs with line breaks and explicit topic sentences.")
+    while len(next_steps) < 3 and sentences:
+        q_pick = verify_quote_in_essay(sentences[-1][:90], essay) or sentences[-1][:90]
+        next_steps.append(f"Tighten phrasing and supporting detail around \"{q_pick}\".")
+        break
 
     return {
         "source": "template_fallback",
@@ -451,8 +478,11 @@ def build_essay_facts(
     task: int,
     overall_band: float,
     checks: dict[str, Any],
+    issues_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute deterministic FACTS evidence before calling Ollama."""
+    """Compute deterministic, criterion-isolated FACTS evidence and candidate sentences before calling Ollama."""
+    from error_detector import detect_errors
+
     feats = extract_text_features(essay, prompt, task)
     word_count = int(feats[0])
     sentence_count = int(feats[2])
@@ -470,22 +500,33 @@ def build_essay_facts(
     sentences = _split_sentences(essay)
     numbered_sentences = [f"[S{i + 1}] {s}" for i, s in enumerate(sentences)]
 
+    if issues_report is None:
+        issues_report = detect_errors(essay, prompt)
+
+    # Linkers present by semantic type + sentence IDs
     markers_present: dict[str, dict[str, Any]] = {}
-    for m in TRACKED_MARKERS:
-        pat = re.compile(r"\b" + re.escape(m) + r"\b")
-        sids: list[int] = []
-        total = 0
-        for idx, sent in enumerate(sentences, start=1):
-            hits = len(pat.findall(sent.lower()))
-            if hits > 0:
-                total += hits
-                sids.append(idx)
-        if total > 0:
-            markers_present[m] = {"count": total, "sentence_ids": sids}
+    linkers_by_type: dict[str, dict[str, int]] = {}
+    for ltype, mlist in _LINKER_TYPES.items():
+        type_hits: dict[str, int] = {}
+        for m in mlist:
+            pat = re.compile(r"\b" + re.escape(m) + r"\b")
+            sids: list[int] = []
+            total = 0
+            for idx, sent in enumerate(sentences, start=1):
+                hits = len(pat.findall(sent.lower()))
+                if hits > 0:
+                    total += hits
+                    sids.append(idx)
+            if total > 0:
+                markers_present[m] = {"count": total, "sentence_ids": sids, "type": ltype}
+                type_hits[m] = total
+        if type_hits:
+            linkers_by_type[ltype] = type_hits
 
     prompt_tokens = {
         w.lower() for w in WORD_RE.findall(prompt or "") if w.lower() not in STOPWORDS_MIN and len(w) > 2
     }
+    essay_words_alpha = [w for w in WORD_RE.findall(essay or "") if w.isalpha()]
     essay_tokens = [w.lower() for w in WORD_RE.findall(essay or "")]
     essay_token_set = set(essay_tokens)
     covered_prompt_terms = sorted(prompt_tokens & essay_token_set)
@@ -493,29 +534,74 @@ def build_essay_facts(
 
     content_counts = Counter(w for w in essay_tokens if w not in STOPWORDS_MIN and len(w) > 3)
     repeated_content_words = [(w, int(c)) for w, c in content_counts.most_common(6) if c >= 3]
+    vague_word_hits = sorted((w, int(content_counts[w])) for w in _VAGUE_LEX_WORDS if content_counts[w] >= 2)
+    uncommon_word_pct = _compute_uncommon_word_pct(essay_words_alpha)
 
-    spell = _get_spellchecker()
-    spelling_flags: list[str] = []
-    if spell is not None:
-        alpha_words = [w.lower() for w in WORD_RE.findall(essay or "") if w.isalpha() and len(w) > 2]
-        unknown = spell.unknown(alpha_words)
-        spelling_flags = sorted(
-            {
-                w
-                for w in alpha_words
-                if w in unknown and w not in prompt_tokens and not _is_known_with_uk_rules(w, spell)
-            }
-        )[:8]
+    # Partition 8.1 detected issues cleanly by criterion
+    raw_issues = list(issues_report.get("issues", []))
+    spelling_issues: list[dict[str, Any]] = []
+    grammar_issues: list[dict[str, Any]] = []
+    for it in raw_issues:
+        sid = max(1, min(len(sentences) or 1, int(it.get("sentence_index", 0)) + 1))
+        rec = {
+            "sentence_id": sid,
+            "error_text": str(it.get("error_text", "")),
+            "category": str(it.get("category", "")),
+            "suggested_fix": str(it.get("suggested_fix", "")),
+            "message": str(it.get("message", "")),
+        }
+        if rec["category"] == "spelling":
+            spelling_issues.append(rec)
+        elif rec["category"] in ("grammar", "punctuation"):
+            grammar_issues.append(rec)
+
+    spelling_flags = sorted({r["error_text"].lower() for r in spelling_issues if r["error_text"]})[:8]
 
     sent_lengths = [len(WORD_RE.findall(s)) for s in sentences]
     long_sentence_ids = [i + 1 for i, n in enumerate(sent_lengths) if n > 32]
     short_sentence_ids = [i + 1 for i, n in enumerate(sent_lengths) if n < 7]
     lowercase_start_ids = [i + 1 for i, s in enumerate(sentences) if s and s[0].islower()]
+    complex_sentence_ids = [i + 1 for i, s in enumerate(sentences) if _COMPLEX_CLAUSE_RE.search(s)]
+    complex_clause_count = len(complex_sentence_ids)
+
+    paragraphs = [p.strip() for p in re.split(r"\n+", (essay or "").strip()) if p.strip()]
+    para_topic_present = sum(
+        1
+        for p in paragraphs
+        if any(tok in prompt_tokens for tok in WORD_RE.findall(p.split(".")[0].lower()))
+    )
 
     el = (essay or "").lower()
     has_overview = bool(re.search(r"\b(overall|in general|generally|to summarise|to summarize|in summary)\b", el))
     has_conclusion = bool(re.search(r"\b(in conclusion|to conclude|to sum up|in summary|all in all)\b", el))
     has_examples = bool(re.search(r"\b(for example|for instance|such as|to illustrate)\b", el))
+    has_position = bool(re.search(r"\b(in my opinion|i believe|i think|i agree|i disagree|to my mind|from my perspective)\b", el))
+
+    # Build per-criterion candidate sentence IDs (disjoint priority assignment)
+    def _prompt_hits(s: str) -> int:
+        return len({w.lower() for w in WORD_RE.findall(s)} & prompt_tokens)
+
+    tr_strength = sorted(range(1, len(sentences) + 1), key=lambda i: (-_prompt_hits(sentences[i - 1]), i))[:3]
+    tr_gap = sorted(range(1, len(sentences) + 1), key=lambda i: (_prompt_hits(sentences[i - 1]), abs(sent_lengths[i - 1] - 18), i))[:4]
+
+    cc_strength = [i for i, s in enumerate(sentences, start=1) if any(re.search(r"\b" + re.escape(m) + r"\b", s.lower()) for m in markers_present)][:3]
+    if not cc_strength and sentences:
+        cc_strength = [min(2, len(sentences))]
+    cc_gap = list(dict.fromkeys(long_sentence_ids + [i for i in range(1, len(sentences) + 1) if i not in cc_strength]))[:4]
+
+    lr_strength = sorted(
+        range(1, len(sentences) + 1),
+        key=lambda i: (-sum(1 for w in WORD_RE.findall(sentences[i - 1]) if len(w) >= 7), i),
+    )[:3]
+    rep_words_set = {w for w, _ in repeated_content_words} | {w for w, _ in vague_word_hits}
+    lr_spell_sids = [r["sentence_id"] for r in spelling_issues]
+    lr_rep_sids = [i for i, s in enumerate(sentences, start=1) if any(w in WORD_RE.findall(s.lower()) for w in rep_words_set)]
+    lr_gap = list(dict.fromkeys(lr_spell_sids + lr_rep_sids))[:5]
+
+    gra_strength = [i for i in complex_sentence_ids if i not in {r["sentence_id"] for r in grammar_issues} and i not in lowercase_start_ids][:3]
+    if not gra_strength and sentences:
+        gra_strength = [i for i in range(1, len(sentences) + 1) if i not in {r["sentence_id"] for r in grammar_issues}][:2] or [1]
+    gra_gap = list(dict.fromkeys([r["sentence_id"] for r in grammar_issues] + lowercase_start_ids + short_sentence_ids + long_sentence_ids))[:5]
 
     strengths: list[str] = []
     weaknesses: list[str] = []
@@ -523,28 +609,68 @@ def build_essay_facts(
         strengths.append(f"meets word minimum ({word_count} >= {min_words} words)")
     else:
         weaknesses.append(f"under word minimum ({word_count} < {min_words} words)")
-    if root_ttr >= 7.5:
-        strengths.append(f"strong lexical diversity (root_ttr={root_ttr:.2f})")
-    elif root_ttr < 6.5:
-        weaknesses.append(f"limited lexical diversity (root_ttr={root_ttr:.2f})")
-    if not spelling_flags:
-        strengths.append("zero UK/US spelling flags")
+    if uncommon_word_pct >= 20.0:
+        strengths.append(f"{uncommon_word_pct:.0f}% of content words are uncommon")
     else:
-        weaknesses.append(f"spelling flags ({len(spelling_flags)}: {', '.join(spelling_flags[:4])})")
+        weaknesses.append(f"only {uncommon_word_pct:.0f}% of content words are uncommon")
+    if spelling_issues:
+        weaknesses.append(f"{len(spelling_issues)} spelling issue(s): {', '.join(spelling_flags[:4])}")
+    else:
+        strengths.append("zero spelling issues detected")
+    if grammar_issues:
+        weaknesses.append(f"{len(grammar_issues)} grammar/punctuation issue(s) detected")
     if repeated_content_words:
-        weaknesses.append(
-            "repeated words: " + ", ".join(f"{w} ({c}x)" for w, c in repeated_content_words[:3])
-        )
-    if std_sentence_len < 4.0:
-        weaknesses.append(f"low sentence-length variation (std={std_sentence_len:.1f} words)")
-    else:
-        strengths.append(f"good sentence-length variety (std={std_sentence_len:.1f} words)")
-    if capital_start_ratio < 0.9:
-        weaknesses.append(f"lowercase sentence starts detected (capital_start_ratio={capital_start_ratio:.2f})")
-    if len(markers_present) >= 3:
-        strengths.append(f"uses {len(markers_present)} distinct discourse markers")
-    else:
-        weaknesses.append(f"few discourse markers ({len(markers_present)} detected)")
+        weaknesses.append("repeated words: " + ", ".join(f"{w} ({c}x)" for w, c in repeated_content_words[:3]))
+
+    criterion_evidence = {
+        "task_criterion": {
+            "covered_prompt_terms": covered_prompt_terms[:10],
+            "missing_prompt_terms": missing_prompt_terms[:8],
+            "has_position": has_position,
+            "has_overview": has_overview,
+            "has_conclusion": has_conclusion,
+            "has_examples": has_examples,
+            "number_count": number_count,
+            "word_count": word_count,
+            "min_words": min_words,
+            "under_min_words": bool(checks.get("under_min_words", word_count < min_words)),
+            "has_verified_gap": bool(
+                checks.get("under_min_words")
+                or checks.get("off_topic")
+                or missing_prompt_terms
+                or (int(task) == 1 and not has_overview)
+                or (int(task) == 2 and (not has_position or not has_examples))
+            ),
+        },
+        "coherence_and_cohesion": {
+            "linkers_by_type": linkers_by_type,
+            "paragraph_count": paragraph_count,
+            "topic_sentences_aligned": para_topic_present,
+            "has_overview": has_overview,
+            "has_conclusion": has_conclusion,
+            "long_sentence_ids": long_sentence_ids,
+            "has_verified_gap": bool(paragraph_count < 3 or len(linkers_by_type) < 3 or long_sentence_ids),
+        },
+        "lexical_resource": {
+            "repeated_content_words": repeated_content_words,
+            "vague_words": vague_word_hits,
+            "uncommon_word_pct": uncommon_word_pct,
+            "spelling_issues": spelling_issues,
+            "has_verified_gap": bool(spelling_issues or repeated_content_words or vague_word_hits or uncommon_word_pct < 15.0),
+        },
+        "grammatical_range_and_accuracy": {
+            "grammar_available": bool(issues_report.get("grammar_available", False)),
+            "grammar_issues": grammar_issues,
+            "avg_sentence_len": round(avg_sentence_len, 1),
+            "std_sentence_len": round(std_sentence_len, 1),
+            "min_sentence_len": int(min(sent_lengths)) if sent_lengths else 0,
+            "max_sentence_len": int(max(sent_lengths)) if sent_lengths else 0,
+            "complex_clause_count": complex_clause_count,
+            "complex_sentence_ids": complex_sentence_ids,
+            "lowercase_start_ids": lowercase_start_ids,
+            "has_verified_gap": bool(grammar_issues or lowercase_start_ids or std_sentence_len < 4.0 or complex_clause_count < 2),
+        },
+    }
 
     return {
         "task": int(task),
@@ -561,63 +687,86 @@ def build_essay_facts(
         "capital_start_ratio": round(capital_start_ratio, 2),
         "ttr": round(ttr, 3),
         "root_ttr": round(root_ttr, 2),
+        "uncommon_word_pct": uncommon_word_pct,
         "long_word_ratio": round(long_word_ratio, 3),
         "number_count": number_count,
         "sentences": sentences,
         "numbered_sentences": numbered_sentences,
         "discourse_markers_present": markers_present,
+        "linkers_by_type": linkers_by_type,
         "repeated_content_words": repeated_content_words,
         "spelling_flags": spelling_flags,
+        "spelling_issues": spelling_issues,
+        "grammar_issues": grammar_issues,
+        "grammar_available": bool(issues_report.get("grammar_available", False)),
         "covered_prompt_terms": covered_prompt_terms[:10],
         "missing_prompt_terms": missing_prompt_terms[:8],
         "long_sentence_ids": long_sentence_ids,
         "short_sentence_ids": short_sentence_ids,
         "lowercase_start_ids": lowercase_start_ids,
+        "complex_clause_count": complex_clause_count,
+        "has_position": has_position,
         "has_overview": has_overview,
         "has_conclusion": has_conclusion,
         "has_examples": has_examples,
+        "criterion_evidence": criterion_evidence,
+        "criterion_candidates": {
+            "task_criterion": {"strength": tr_strength, "gap": tr_gap},
+            "coherence_and_cohesion": {"strength": cc_strength, "gap": cc_gap},
+            "lexical_resource": {"strength": lr_strength, "gap": lr_gap},
+            "grammatical_range_and_accuracy": {"strength": gra_strength, "gap": gra_gap},
+        },
         "ml_strengths": strengths,
         "ml_weaknesses": weaknesses,
     }
 
 
 def build_criterion_facts_text(facts: dict[str, Any], criterion_key: str) -> str:
-    """Format criterion-specific FACTS block so each call only sees its own evidence."""
+    """Format criterion-isolated FACTS block using only that criterion's verified evidence."""
+    ev = facts["criterion_evidence"][criterion_key]
+    cand = facts["criterion_candidates"][criterion_key]
     if criterion_key == "task_criterion":
         return (
-            "FACTS (Task Achievement / Response):\n"
-            f"- Task: Task {facts['task']} | word_count={facts['word_count']} (min={facts['min_words']}, under_min={facts['under_min_words']})\n"
-            f"- prompt_similarity={facts['prompt_similarity']:.3f} | off_topic={facts['off_topic']}\n"
-            f"- number_count={facts['number_count']} | has_overview={facts['has_overview']} | has_examples={facts['has_examples']} | has_conclusion={facts['has_conclusion']}\n"
-            f"- covered_prompt_terms={facts['covered_prompt_terms']}\n"
-            f"- missing_prompt_terms={facts['missing_prompt_terms']}\n"
-            f"- ML drivers: strengths={facts['ml_strengths']}; gaps={facts['ml_weaknesses']}"
+            "FACTS (Task Achievement / Response ONLY):\n"
+            f"- Task: Task {facts['task']} | word_count={ev['word_count']} (min={ev['min_words']}, under_min={ev['under_min_words']})\n"
+            f"- prompt_overlap_pct={facts['prompt_similarity']*100:.1f}% | off_topic={facts['off_topic']}\n"
+            f"- has_position={ev['has_position']} | has_overview={ev['has_overview']} | has_conclusion={ev['has_conclusion']} | has_examples={ev['has_examples']} | number_count={ev['number_count']}\n"
+            f"- covered_prompt_terms={ev['covered_prompt_terms']}\n"
+            f"- missing_prompt_terms={ev['missing_prompt_terms']}\n"
+            f"- candidate_strength_sentences={cand['strength']} | candidate_gap_sentences={cand['gap']}"
         )
     if criterion_key == "coherence_and_cohesion":
-        dm_desc = ", ".join(
-            f"{m} (count={info['count']}, sentences={info['sentence_ids']})"
-            for m, info in list(facts["discourse_markers_present"].items())[:12]
-        ) or "none"
+        ltypes = "; ".join(f"{k}: {v}" for k, v in ev["linkers_by_type"].items()) or "none"
         return (
-            "FACTS (Coherence and Cohesion):\n"
-            f"- sentence_count={facts['sentence_count']} | paragraph_count={facts['paragraph_count']}\n"
-            f"- discourse_markers_present=[{dm_desc}]\n"
-            f"- has_overview={facts['has_overview']} | has_conclusion={facts['has_conclusion']}\n"
-            f"- long_sentence_ids(>32w)={facts['long_sentence_ids']}"
+            "FACTS (Coherence and Cohesion ONLY):\n"
+            f"- sentence_count={facts['sentence_count']} | paragraph_count_from_linebreaks={ev['paragraph_count']}\n"
+            f"- paragraphs_opening_with_topic_keywords={ev['topic_sentences_aligned']}/{max(ev['paragraph_count'], 1)}\n"
+            f"- linkers_by_type=[{ltypes}]\n"
+            f"- has_overview={ev['has_overview']} | has_conclusion={ev['has_conclusion']} | long_runon_sentence_ids={ev['long_sentence_ids']}\n"
+            f"- candidate_strength_sentences={cand['strength']} | candidate_gap_sentences={cand['gap']}"
         )
     if criterion_key == "lexical_resource":
-        rep_desc = ", ".join(f"{w}({c}x)" for w, c in facts["repeated_content_words"]) or "none"
+        rep_desc = ", ".join(f"{w}({c}x)" for w, c in ev["repeated_content_words"]) or "none"
+        vague_desc = ", ".join(f"{w}({c}x)" for w, c in ev["vague_words"]) or "none"
+        sp_desc = ", ".join(f"\"{it['error_text']}\"->\"{it['suggested_fix']}\" (S{it['sentence_id']})" for it in ev["spelling_issues"][:6]) or "none"
         return (
-            "FACTS (Lexical Resource):\n"
-            f"- root_ttr={facts['root_ttr']} | ttr={facts['ttr']} | long_word_ratio={facts['long_word_ratio']}\n"
-            f"- repeated_content_words=[{rep_desc}]\n"
-            f"- spelling_flags={facts['spelling_flags']}"
+            "FACTS (Lexical Resource ONLY):\n"
+            f"- uncommon_vocabulary_pct={ev['uncommon_word_pct']:.1f}% of content words\n"
+            f"- repeated_content_words=[{rep_desc}] | repeated_general_words=[{vague_desc}]\n"
+            f"- detected_spelling_issues=[{sp_desc}]\n"
+            f"- candidate_strength_sentences={cand['strength']} | candidate_gap_sentences={cand['gap']}"
         )
+    gram_desc = ", ".join(
+        f"\"{it['error_text']}\"->\"{it['suggested_fix']}\" [{it['category']}] (S{it['sentence_id']})"
+        for it in ev["grammar_issues"][:6]
+    ) or ("none detected" if ev["grammar_available"] else "grammar detector unavailable")
     return (
-        "FACTS (Grammatical Range and Accuracy):\n"
-        f"- sentence_count={facts['sentence_count']} | avg_sentence_len={facts['avg_sentence_len']} | std_sentence_len={facts['std_sentence_len']}\n"
-        f"- capital_start_ratio={facts['capital_start_ratio']} | lowercase_start_ids={facts['lowercase_start_ids']}\n"
-        f"- long_sentence_ids(>32w)={facts['long_sentence_ids']} | short_sentence_ids(<7w)={facts['short_sentence_ids']}"
+        "FACTS (Grammatical Range and Accuracy ONLY):\n"
+        f"- sentence_count={facts['sentence_count']} | sentence_length_words: min={ev['min_sentence_len']}, avg={ev['avg_sentence_len']}, max={ev['max_sentence_len']}, spread={ev['std_sentence_len']}\n"
+        f"- complex_subordinate_clauses={ev['complex_clause_count']} sentences ({ev['complex_sentence_ids'][:8]})\n"
+        f"- detected_grammar_and_punctuation_issues=[{gram_desc}]\n"
+        f"- lowercase_sentence_starts={ev['lowercase_start_ids']}\n"
+        f"- candidate_strength_sentences={cand['strength']} | candidate_gap_sentences={cand['gap']}"
     )
 
 
@@ -738,11 +887,14 @@ def _build_criterion_messages(
     overall_band: float,
     criterion_key: str,
     facts: dict[str, Any],
+    used_gap_sids: list[int] | None = None,
 ) -> tuple[str, str]:
     labels = _criterion_labels(task, is_estimate=False)
     crit_name = labels[criterion_key]
     facts_block = build_criterion_facts_text(facts, criterion_key)
     sentences_block = "\n".join(facts["numbered_sentences"][:30])
+    ev = facts["criterion_evidence"][criterion_key]
+    blocked_sids = used_gap_sids or []
 
     system_prompt = (
         f"You are an IELTS Writing evaluator assessing ONLY '{crit_name}'. "
@@ -751,20 +903,21 @@ def _build_criterion_messages(
         "{\n"
         '  "band": float,\n'
         '  "strength_sentence_id": int,\n'
-        '  "gap_sentence_id": int,\n'
+        '  "gap_sentence_id": int | null,\n'
         '  "fix": string,\n'
         '  "next_step": string\n'
         "}\n"
         "CRITICAL RULES:\n"
-        "1. NEVER recommend adding a discourse marker, example, conclusion, overview, or feature that is ALREADY listed as present in FACTS.\n"
-        "2. Focus STRICTLY on "
-        f"{crit_name} using ONLY its own FACTS (do not give vocabulary advice in grammar or grammar advice in lexical resource).\n"
-        f"3. strength_sentence_id and gap_sentence_id MUST be valid 1-based integers from 1 to {len(facts['sentences'])}.\n"
-        "4. next_step MUST cite a concrete metric from FACTS (like word_count, avg_sentence_len, repeated words, spelling_flags, or sentence ID S1..Sn)."
+        "1. NEVER recommend adding a discourse marker, example, conclusion, overview, or feature that is ALREADY present in FACTS.\n"
+        f"2. Focus STRICTLY on {crit_name} using ONLY its own FACTS (no spelling advice in grammar; no grammar advice in lexical).\n"
+        f"3. strength_sentence_id MUST be an integer from 1 to {len(facts['sentences'])} chosen from candidate_strength_sentences if appropriate.\n"
+        f"4. gap_sentence_id: pick ONLY from unused candidate_gap_sentences for {crit_name}; NEVER pick any sentence ID in {blocked_sids}. If no verified gap applies to {crit_name}, set gap_sentence_id to null.\n"
+        "5. Never output raw internal sentence IDs like S3 or S7 inside fix or next_step; quote the relevant phrase or name the specific error instead."
     )
     prompt_section = f"<PROMPT_DATA>\n{prompt}\n</PROMPT_DATA>\n" if criterion_key == "task_criterion" else ""
     user_prompt = (
-        f"Reference overall band: {overall_band:.1f}. Choose a realistic 0.5-step band near {overall_band:.1f}.\n"
+        f"Reference overall band: {overall_band:.1f}. Choose a realistic 0.5-step band in [{max(0.0, overall_band - 1.0):.1f}, {min(9.0, overall_band + 1.0):.1f}].\n"
+        f"criterion_has_verified_gap={ev.get('has_verified_gap', True)}\n"
         f"{facts_block}\n"
         f"{prompt_section}"
         f"<ESSAY_SENTENCES>\n{sentences_block}\n</ESSAY_SENTENCES>"
@@ -835,8 +988,9 @@ def generate_feedback(
     task: int,
     overall_band: float,
     checks: dict[str, Any],
+    issues_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Generate criterion feedback via 4 focused Ollama JSON calls + FACTS/sentence-ID/contradiction guards."""
+    """Generate criterion feedback via 4 focused Ollama JSON calls + criterion-isolated FACTS & quote uniqueness."""
     dotenv_path = Path(__file__).parent / ".env"
     if dotenv_path.exists():
         load_dotenv(dotenv_path=dotenv_path, override=False)
@@ -853,21 +1007,25 @@ def generate_feedback(
         return build_template_feedback(
             essay, prompt, task, overall_band, checks,
             reason="Ollama circuit breaker OPEN; routing directly to template fallback.",
+            issues_report=issues_report,
         )
 
-    facts = build_essay_facts(essay, prompt, task, overall_band, checks)
-    template_ref = build_template_feedback(essay, prompt, task, overall_band, checks)
+    facts = build_essay_facts(essay, prompt, task, overall_band, checks, issues_report=issues_report)
+    template_ref = build_template_feedback(essay, prompt, task, overall_band, checks, issues_report=issues_report)
     sentences = facts["sentences"]
 
     crit_results: dict[str, dict[str, Any]] = {}
     last_err = ""
     aborted = False
+    used_gap_sids: list[int] = []
 
     for c_key in CRITERION_KEYS:
         if not CIRCUIT_BREAKER.allow_request():
             aborted = True
             break
-        sys_p, usr_p = _build_criterion_messages(essay, prompt, task, overall_band, c_key, facts)
+        sys_p, usr_p = _build_criterion_messages(
+            essay, prompt, task, overall_band, c_key, facts, used_gap_sids=used_gap_sids
+        )
         parsed_c: dict[str, Any] | None = None
         for attempt in range(2):
             try:
@@ -895,12 +1053,21 @@ def generate_feedback(
         if parsed_c is None:
             aborted = True
             break
+        try:
+            gsid = parsed_c.get("gap_sentence_id")
+            if gsid is not None:
+                gid_int = int(str(gsid).strip().upper().lstrip("S"))
+                if 1 <= gid_int <= len(sentences):
+                    used_gap_sids.append(gid_int)
+        except (ValueError, TypeError):
+            pass
         crit_results[c_key] = parsed_c
 
     if aborted or len(crit_results) < len(CRITERION_KEYS):
         return build_template_feedback(
             essay, prompt, task, overall_band, checks,
             reason=last_err or "Ollama unavailable.",
+            issues_report=issues_report,
         )
 
     raw_bands = [crit_results[k].get("band", overall_band) for k in CRITERION_KEYS]
@@ -910,16 +1077,33 @@ def generate_feedback(
     verified_criteria: dict[str, Any] = {}
     contradiction_drops = 0
     candidate_steps: list[str] = []
+    used_gap_quotes: set[str] = set()
 
     for idx, key in enumerate(CRITERION_KEYS):
         entry = crit_results[key]
         t_fallback = template_ref["criteria"][key]
+        ev = facts["criterion_evidence"][key]
+        cand_s = facts["criterion_candidates"][key]
+
         q_strength = resolve_sentence_quote(
             entry.get("strength_sentence_id"), entry.get("quoted_strength"), sentences, essay
         ) or t_fallback.get("quoted_strength")
+
         q_gap = resolve_sentence_quote(
             entry.get("gap_sentence_id"), entry.get("quoted_gap"), sentences, essay
-        ) or t_fallback.get("quoted_gap")
+        )
+        if not ev.get("has_verified_gap", True):
+            q_gap = "no specific gap found"
+        else:
+            if not q_gap or _norm_gap_key(q_gap) in used_gap_quotes:
+                q_gap = _pick_unused_sent(cand_s["gap"], sentences, used_gap_quotes, essay)
+            if not q_gap:
+                q_gap = _pick_unused_sent(list(range(1, len(sentences) + 1)), sentences, used_gap_quotes, essay)
+            if q_gap and _norm_gap_key(q_gap) not in used_gap_quotes:
+                used_gap_quotes.add(_norm_gap_key(q_gap))
+            else:
+                q_gap = "no specific gap found"
+
         raw_fix = str(entry.get("fix") or t_fallback["fix"]).strip()
         clean_fix, dropped = filter_contradicting_fix(raw_fix, key, facts, t_fallback["fix"])
         if dropped:

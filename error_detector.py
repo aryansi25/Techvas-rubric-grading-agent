@@ -63,7 +63,7 @@ _LT_INIT_ATTEMPTED = False
 
 
 def get_language_tool(force_retry: bool = False):
-    """Lazily initialize singleton LanguageTool('en-GB') server if Java & cache work."""
+    """Lazily initialize singleton LanguageTool('en-GB') server if Java & loopback HTTP work."""
     global _LT_SINGLETON, _LT_INIT_ATTEMPTED
     if _LT_SINGLETON is not None and not force_retry:
         return _LT_SINGLETON
@@ -73,9 +73,15 @@ def get_language_tool(force_retry: bool = False):
     if not _ensure_java_on_path():
         return None
     try:
+        from concurrent.futures import ThreadPoolExecutor
         import language_tool_python
 
-        _LT_SINGLETON = language_tool_python.LanguageTool("en-GB")
+        def _init_lt():
+            return language_tool_python.LanguageTool("en-GB")
+
+        with ThreadPoolExecutor(max_workers=1) as ex:
+            fut = ex.submit(_init_lt)
+            _LT_SINGLETON = fut.result(timeout=15.0)
         return _LT_SINGLETON
     except Exception:
         _LT_SINGLETON = None
