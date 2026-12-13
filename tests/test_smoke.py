@@ -35,6 +35,7 @@ from checks import (
     load_conformal_table,
     load_offtopic_checker,
 )
+from config import INVALID_ESSAY_MESSAGE
 from error_detector import detect_errors, render_highlighted_essay_html
 from feedback import (
     CIRCUIT_BREAKER,
@@ -140,11 +141,17 @@ class TestIeltsAppV2(unittest.TestCase):
         essay = "Public transit lowers emissions and helps commuters save money every single day. " * 8
         prompt = "Discuss the benefits of public transport."
         checks = check_essay(essay, prompt, 2, 6.0, checker=self.checker)
-        fb = build_template_feedback(essay, prompt, 2, 6.0, checks)
-        self.assertEqual(fb["source"], "template_fallback")
-        self.assertEqual(len(fb["next_steps"]), 3)
-        for crit in fb["criteria"].values():
-            self.assertIsNone(crit["band"])
+        with patch.dict(os.environ, {"SHOW_NEXT_STEPS": "false"}):
+            fb_off = build_template_feedback(essay, prompt, 2, 6.0, checks)
+            self.assertEqual(fb_off["source"], "template_fallback")
+            self.assertNotIn("next_steps", fb_off)
+
+        with patch.dict(os.environ, {"SHOW_NEXT_STEPS": "true"}):
+            fb_on = build_template_feedback(essay, prompt, 2, 6.0, checks)
+            self.assertEqual(fb_on["source"], "template_fallback")
+            self.assertEqual(len(fb_on["next_steps"]), 3)
+            for crit in fb_on["criteria"].values():
+                self.assertIsNone(crit["band"])
 
     def test_circuit_breaker_trips_and_recovers(self) -> None:
         cb = OllamaCircuitBreaker(failure_threshold=3, base_cooldown_sec=60.0)
@@ -434,16 +441,6 @@ class TestIeltsAppV2(unittest.TestCase):
         prompt = "Governments should invest more in public transport than building new roads."
         checks = check_essay(essay, prompt, 2, 7.0, checker=self.checker)
 
-        # 1) Template fallback check
-        t_fb = build_template_feedback(essay, prompt, 2, 7.0, checks)
-        t_gaps = [c["quoted_gap"] for c in t_fb["criteria"].values() if c["quoted_gap"] != "no specific gap found"]
-        self.assertEqual(len(t_gaps), len(set(t_gaps)))
-        for c in t_fb["criteria"].values():
-            self.assertNotRegex(c["fix"], r"\bS\d+\b")
-        for ns in t_fb["next_steps"]:
-            self.assertNotRegex(ns, r"\bS\d+\b")
-
-        # 2) Mocked Ollama tries duplicate gap_sentence_id=2 + raw S-IDs + unitless root_ttr + identical bands
         import json as _json
 
         mock_crit_json = _json.dumps(
@@ -465,8 +462,17 @@ class TestIeltsAppV2(unittest.TestCase):
             }
         )
         side_effects = [mock_crit_json, mock_crit_json, mock_crit_json, mock_crit_json, mock_regen_json]
-        with patch("feedback._call_ollama_once", side_effect=side_effects):
-            fb = generate_feedback(essay, prompt, 2, 7.0, checks)
+        with patch.dict(os.environ, {"SHOW_NEXT_STEPS": "true", "SHOW_LANGUAGE_ISSUES": "true"}):
+            t_fb = build_template_feedback(essay, prompt, 2, 7.0, checks)
+            t_gaps = [c["quoted_gap"] for c in t_fb["criteria"].values() if c["quoted_gap"] != "no specific gap found"]
+            self.assertEqual(len(t_gaps), len(set(t_gaps)))
+            for c in t_fb["criteria"].values():
+                self.assertNotRegex(c["fix"], r"\bS\d+\b")
+            for ns in t_fb["next_steps"]:
+                self.assertNotRegex(ns, r"\bS\d+\b")
+
+            with patch("feedback._call_ollama_once", side_effect=side_effects):
+                fb = generate_feedback(essay, prompt, 2, 7.0, checks)
 
         self.assertIn("criterion bands are unvalidated", fb["disclaimer"].lower())
         used_gaps = [c["quoted_gap"] for c in fb["criteria"].values() if c["quoted_gap"] != "no specific gap found"]
@@ -552,34 +558,33 @@ class TestIeltsAppV2(unittest.TestCase):
             db.DB_PATH = Path(tmpdir) / "lt_off.db"
             db.LOCAL_KEY_PATH = Path(tmpdir) / ".lt_off.key"
             db._FERNET_SINGLETON = None
-            try:
-                with patch.dict(os.environ, {"DISABLE_LANGUAGETOOL": "1"}):
-                    with TestClient(backend.app) as client:
-                        backend.STATE["model"] = self.model
-                        backend.STATE["checker"] = self.checker
-                        payload = {
-                            "task": 2,
-                            "prompt": "Governments should invest more in public transport.",
-                            "essay": (
-                                "The tabel shows rapid urban expansion across busy metropolitan cities and yesterday "
-                                "he go to work early without any clear public transport plan or sustainable electric rail "
-                                "investment for commuters across crowded metropolitan neighbourhoods every day."
-                            ),
-                        }
-                        r = client.post("/score", json=payload)
-                        self.assertEqual(r.status_code, 200)
-                        data = r.json()
-                        self.assertFalse(data["issues_report"]["grammar_available"])
-                        self.assertEqual(data["grammar_notice"], "Grammar checking unavailable (spelling only)")
-                        self.assertEqual(
-                            data["issues_report"]["grammar_notice"],
-                            "Grammar checking unavailable (spelling only)",
-                        )
-                        self.assertEqual(
-                            app_mod.get_grammar_notice(data),
-                            "Grammar checking unavailable (spelling only)",
-                        )
-            finally:
+            with patch.dict(os.environ, {"DISABLE_LANGUAGETOOL": "1", "SHOW_LANGUAGE_ISSUES": "true"}):
+                with TestClient(backend.app) as client:
+                    backend.STATE["model"] = self.model
+                    backend.STATE["checker"] = self.checker
+                    payload = {
+                        "task": 2,
+                        "prompt": "Governments should invest more in public transport.",
+                        "essay": (
+                            "The tabel shows rapid urban expansion across busy metropolitan cities and yesterday "
+                            "he go to work early without any clear public transport plan or sustainable electric rail "
+                            "investment for commuters across crowded metropolitan neighbourhoods every single day "
+                            "because municipal leaders postponed modern transit budgets."
+                        ),
+                    }
+                    r = client.post("/score", json=payload)
+                    self.assertEqual(r.status_code, 200)
+                    data = r.json()
+                    self.assertFalse(data["issues_report"]["grammar_available"])
+                    self.assertEqual(data["grammar_notice"], "Grammar checking unavailable (spelling only)")
+                    self.assertEqual(
+                        data["issues_report"]["grammar_notice"],
+                        "Grammar checking unavailable (spelling only)",
+                    )
+                    self.assertEqual(
+                        app_mod.get_grammar_notice(data),
+                        "Grammar checking unavailable (spelling only)",
+                    )
                 db.DB_PATH = orig_db
                 db.LOCAL_KEY_PATH = orig_key
                 db._FERNET_SINGLETON = None
@@ -598,7 +603,8 @@ class TestIeltsAppV2(unittest.TestCase):
         essay = (
             "Public transport reduces emissions and congestion in modern cities.\n\n"
             "Moreover, underground metro networks move commuters efficiently during peak hours. "
-            "Furthermore, affordable transit supports university students and elderly citizens."
+            "Furthermore, affordable transit supports university students, office staff, and elderly citizens "
+            "while governments can fund electric buses instead of expanding crowded urban highways."
         )
         prompt = "Governments should invest more in public transport than building new roads."
         chk = check_essay(
@@ -642,6 +648,276 @@ class TestIeltsAppV2(unittest.TestCase):
         self.assertTrue(all(b >= 6.5 for b in bands[1:]))
         self.assertTrue(all(5.5 <= b <= 7.5 for b in bands))
         self.assertEqual(round((sum(bands) / 4.0) * 2.0) / 2.0, 6.5)
+
+    def test_flags_off_hide_ui_and_skip_languagetool_and_next_steps(self) -> None:
+        import json as _json
+        import app as app_mod
+
+        class _SpyCol:
+            def __init__(self, recorder: "_SpySt") -> None:
+                self._rec = recorder
+
+            def metric(self, label: str, value: str) -> None:
+                self._rec.metrics.append((label, str(value)))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        class _SpySt:
+            def __init__(self) -> None:
+                self.metrics: list[tuple[str, str]] = []
+                self.warnings: list[str] = []
+                self.infos: list[str] = []
+                self.successes: list[str] = []
+                self.captions: list[str] = []
+                self.subheaders: list[str] = []
+                self.markdowns: list[str] = []
+                self.dataframes: list[object] = []
+
+            def columns(self, n: int):
+                return [_SpyCol(self) for _ in range(n)]
+
+            def container(self, border: bool = False):
+                return _SpyCol(self)
+
+            def warning(self, text: str) -> None:
+                self.warnings.append(str(text))
+
+            def info(self, text: str) -> None:
+                self.infos.append(str(text))
+
+            def success(self, text: str) -> None:
+                self.successes.append(str(text))
+
+            def caption(self, text: str) -> None:
+                self.captions.append(str(text))
+
+            def subheader(self, text: str) -> None:
+                self.subheaders.append(str(text))
+
+            def markdown(self, text: str, unsafe_allow_html: bool = False) -> None:
+                self.markdowns.append(str(text))
+
+            def dataframe(self, df, **kwargs) -> None:
+                self.dataframes.append(df)
+
+            def divider(self) -> None:
+                return None
+
+        mock_crit = _json.dumps(
+            {
+                "band": 6.5,
+                "strength_sentence_id": 1,
+                "gap_sentence_id": 2,
+                "fix": "Add concrete city transit figures to substantiate your claim.",
+                "next_step": 'Expand supporting evidence around "Public transit reduces urban congestion".',
+            }
+        )
+        payload = {
+            "task": 2,
+            "prompt": "Governments should invest more in public transport than new roads.",
+            "essay": (
+                "Public transit reduces urban congestion and carbon emissions across busy cities. "
+                "For example, electric rail lines move commuters rapidly during peak hours. "
+                "Moreover, affordable bus networks help university students travel reliably every day. "
+                "In conclusion, funding public transportation yields lasting benefits for residents."
+            ),
+        }
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            orig_db, orig_key = db.DB_PATH, db.LOCAL_KEY_PATH
+            db.DB_PATH = Path(tmpdir) / "flags_off.db"
+            db.LOCAL_KEY_PATH = Path(tmpdir) / ".flags_off.key"
+            db._FERNET_SINGLETON = None
+            try:
+                env_off = {
+                    "SHOW_NEXT_STEPS": "false",
+                    "SHOW_LANGUAGE_ISSUES": "false",
+                    "SHOW_QUALITY_NOTICES": "false",
+                }
+                with patch.dict(os.environ, env_off):
+                    with (
+                        patch("error_detector.get_language_tool", side_effect=AssertionError("LT must be skipped")),
+                        patch("backend.detect_errors", side_effect=AssertionError("detect_errors must be skipped")),
+                        patch("feedback._call_ollama_once", side_effect=[mock_crit, mock_crit, mock_crit, mock_crit]),
+                    ):
+                        with TestClient(backend.app) as client:
+                            backend.STATE["model"] = self.model
+                            backend.STATE["checker"] = self.checker
+                            r_score = client.post("/score", json=payload)
+                            self.assertEqual(r_score.status_code, 200)
+                            score_data = r_score.json()
+                            self.assertIsNone(score_data["issues_report"])
+                            self.assertIsNone(score_data["grammar_notice"])
+                            self.assertEqual(
+                                score_data["disclaimer"],
+                                "Predicted overall band from local ML model; this is not an official IELTS score.",
+                            )
+
+                            r_fb = client.post("/feedback?async_mode=false", json=payload)
+                            self.assertEqual(r_fb.status_code, 200)
+                            fb_payload = r_fb.json()
+                            self.assertNotIn("next_steps", fb_payload["feedback"])
+
+                    spy = _SpySt()
+                    with patch.object(app_mod, "st", spy):
+                        app_mod.render_score_section(score_data, payload["essay"], word_count=46)
+                        app_mod._render_feedback_section(fb_payload)
+
+                    all_text = "\n".join(spy.warnings + spy.infos + spy.successes + spy.captions + spy.subheaders + spy.markdowns)
+                    metric_labels = {lbl for lbl, _ in spy.metrics}
+                    self.assertIn("Predicted Overall Band", metric_labels)
+                    self.assertIn("80% Likely Range", metric_labels)
+                    self.assertIn("Predicted overall band from local ML model; this is not an official IELTS score.", all_text)
+                    self.assertNotIn("Top 3 Next Steps", all_text)
+                    self.assertNotIn("Detected Language Issues (en-GB)", all_text)
+                    self.assertNotIn("Grammar checking unavailable (spelling only)", all_text)
+                    self.assertNotIn("Tail/wide-band notice", all_text)
+                    self.assertNotIn("Quality & Validity Flags:", all_text)
+                    self.assertNotIn("accuracy (disjoint OOF", all_text)
+                    self.assertNotIn(UNDER_MIN_WARNING_NOTE, all_text)
+
+                env_on = {
+                    "SHOW_NEXT_STEPS": "true",
+                    "SHOW_LANGUAGE_ISSUES": "true",
+                    "SHOW_QUALITY_NOTICES": "true",
+                    "DISABLE_LANGUAGETOOL": "1",
+                }
+                with patch.dict(os.environ, env_on):
+                    with patch("feedback._call_ollama_once", side_effect=[mock_crit, mock_crit, mock_crit, mock_crit, _json.dumps({"next_steps": [
+                        'Add concrete evidence in "Public transit reduces urban congestion and carbon emissions across busy cities."',
+                        'Expand the rail example in "electric rail lines move commuters rapidly during peak hours."',
+                        'Elaborate on commuter savings in "affordable bus networks help university students travel reliably every day."',
+                    ]})]):
+                        with TestClient(backend.app) as client:
+                            backend.STATE["model"] = self.model
+                            backend.STATE["checker"] = self.checker
+                            r_score_on = client.post("/score", json=payload)
+                            self.assertEqual(r_score_on.status_code, 200)
+                            score_on = r_score_on.json()
+                            self.assertIsNotNone(score_on["issues_report"])
+                            self.assertEqual(score_on["grammar_notice"], "Grammar checking unavailable (spelling only)")
+
+                            r_fb_on = client.post("/feedback?async_mode=false", json=payload)
+                            self.assertEqual(r_fb_on.status_code, 200)
+                            fb_on = r_fb_on.json()
+                            self.assertIn("next_steps", fb_on["feedback"])
+                            self.assertEqual(len(fb_on["feedback"]["next_steps"]), 3)
+
+                    spy_on = _SpySt()
+                    with patch.object(app_mod, "st", spy_on):
+                        app_mod.render_score_section(score_on, payload["essay"], word_count=46)
+                        app_mod._render_feedback_section(fb_on)
+
+                    on_text = "\n".join(spy_on.warnings + spy_on.infos + spy_on.successes + spy_on.captions + spy_on.subheaders + spy_on.markdowns)
+                    self.assertIn("Top 3 Next Steps", on_text)
+                    self.assertIn("Detected Language Issues (en-GB)", on_text)
+                    self.assertIn("Grammar checking unavailable (spelling only)", on_text)
+                    self.assertIn("Quality & Validity Flags:", on_text)
+                    self.assertIn(UNDER_MIN_WARNING_NOTE, on_text)
+                    self.assertIn("accuracy (disjoint OOF", on_text)
+            finally:
+                db.DB_PATH = orig_db
+                db.LOCAL_KEY_PATH = orig_key
+                db._FERNET_SINGLETON = None
+
+    def test_invalid_input_guard_gibberish_and_short_essay(self) -> None:
+        gibberish_payload = {
+            "task": 2,
+            "prompt": "Governments should invest more in public transport than building new roads.",
+            "essay": "zqxw blorf flibber snarf vromp kludge quux plonk twizzle zqxw blorf flibber " * 5,
+        }
+        short_payload = {
+            "task": 2,
+            "prompt": "Governments should invest more in public transport.",
+            "essay": "Public transport reduces congestion and helps commuters save money daily across large cities. " * 2,
+        }
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            orig_db, orig_key = db.DB_PATH, db.LOCAL_KEY_PATH
+            db.DB_PATH = Path(tmpdir) / "invalid_guard.db"
+            db.LOCAL_KEY_PATH = Path(tmpdir) / ".invalid_guard.key"
+            db._FERNET_SINGLETON = None
+            try:
+                with (
+                    patch.object(backend, "predict_frozen_batch", side_effect=AssertionError("Model must not score invalid input")),
+                    patch("feedback._call_ollama_once", side_effect=AssertionError("Ollama must not be called")),
+                ):
+                    with TestClient(backend.app) as client:
+                        backend.STATE["model"] = self.model
+                        backend.STATE["checker"] = self.checker
+                        for bad_payload in (gibberish_payload, short_payload):
+                            r_s = client.post("/score", json=bad_payload)
+                            self.assertEqual(r_s.status_code, 400)
+                            self.assertEqual(r_s.json().get("detail"), INVALID_ESSAY_MESSAGE)
+                            self.assertNotIn("overall", r_s.json())
+
+                            r_f = client.post("/feedback?async_mode=false", json=bad_payload)
+                            self.assertEqual(r_f.status_code, 400)
+                            self.assertEqual(r_f.json().get("detail"), INVALID_ESSAY_MESSAGE)
+                            self.assertNotIn("feedback", r_f.json())
+
+                    direct_fb = generate_feedback(
+                        gibberish_payload["essay"],
+                        gibberish_payload["prompt"],
+                        2,
+                        6.0,
+                        {"off_topic": True},
+                    )
+                    self.assertIsNone(direct_fb["overall_band"])
+                    self.assertEqual(direct_fb["message"], INVALID_ESSAY_MESSAGE)
+            finally:
+                db.DB_PATH = orig_db
+                db.LOCAL_KEY_PATH = orig_key
+                db._FERNET_SINGLETON = None
+
+    def test_score_returns_same_band_with_flags_off_vs_on(self) -> None:
+        payload = {
+            "task": 2,
+            "prompt": "Governments should invest more in public transport than building new roads.",
+            "essay": (
+                "Public transport moves commuters efficiently while lowering urban pollution across cities. "
+                "Building extra highway lanes frequently induces additional car trips rather than fixing gridlock. "
+                "Furthermore, reliable buses and trains improve access for students and older residents. "
+                "In conclusion, funding transit systems offers stronger long-term value than road expansion."
+            ),
+        }
+
+        def _score_with_env(env_vars: dict[str, str]) -> dict:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+                orig_db, orig_key = db.DB_PATH, db.LOCAL_KEY_PATH
+                db.DB_PATH = Path(tmpdir) / "parity.db"
+                db.LOCAL_KEY_PATH = Path(tmpdir) / ".parity.key"
+                db._FERNET_SINGLETON = None
+                try:
+                    with patch.dict(os.environ, env_vars):
+                        with TestClient(backend.app) as client:
+                            backend.STATE["model"] = self.model
+                            backend.STATE["checker"] = self.checker
+                            r = client.post("/score", json=payload)
+                            self.assertEqual(r.status_code, 200)
+                            return r.json()
+                finally:
+                    db.DB_PATH = orig_db
+                    db.LOCAL_KEY_PATH = orig_key
+                    db._FERNET_SINGLETON = None
+
+        res_off = _score_with_env({
+            "SHOW_NEXT_STEPS": "false",
+            "SHOW_LANGUAGE_ISSUES": "false",
+            "SHOW_QUALITY_NOTICES": "false",
+        })
+        res_on = _score_with_env({
+            "SHOW_NEXT_STEPS": "true",
+            "SHOW_LANGUAGE_ISSUES": "true",
+            "SHOW_QUALITY_NOTICES": "true",
+            "DISABLE_LANGUAGETOOL": "1",
+        })
+        self.assertEqual(res_off["overall"], res_on["overall"])
+        self.assertEqual(res_off["likely_range"], res_on["likely_range"])
+        self.assertEqual(res_off["bucket"], res_on["bucket"])
 
 
 if __name__ == "__main__":

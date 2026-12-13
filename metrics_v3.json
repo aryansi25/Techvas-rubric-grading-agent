@@ -3441,6 +3441,49 @@
         "Consider using more sophisticated synonyms and phrases to further enrich the vocabulary. For instance, instead of 'private car trips,' you could use 'personal vehicle journeys' or 'individual automobile excursions.'",
         "Consider adding specific examples or data to support the claims about the benefits of public transportation and the drawbacks of expanding road networks. This will strengthen the overall argument and provide more evidence to back up the points made."
       ]
+    },
+    "flags_off_trimmed_latency": {
+      "n_essays": 10,
+      "flags": {
+        "SHOW_NEXT_STEPS": false,
+        "SHOW_LANGUAGE_ISSUES": false,
+        "SHOW_QUALITY_NOTICES": false
+      },
+      "score_cold_sec": {
+        "n": 10,
+        "p50": 0.604,
+        "p95": 0.972,
+        "mean": 0.631,
+        "min": 0.375,
+        "max": 1.1
+      },
+      "score_warm_ms": {
+        "n": 10,
+        "p50": 6.852,
+        "p95": 7.349,
+        "mean": 6.917,
+        "min": 6.589,
+        "max": 7.529
+      },
+      "feedback_async_sec": {
+        "n": 10,
+        "p50": 8.708,
+        "p95": 10.239,
+        "mean": 8.965,
+        "min": 8.163,
+        "max": 10.416
+      },
+      "total_e2e_sec": {
+        "n": 10,
+        "p50": 9.515,
+        "p95": 10.675,
+        "mean": 9.596,
+        "min": 8.936,
+        "max": 10.842
+      },
+      "sources": [
+        "ollama:qwen2.5:7b"
+      ]
     }
   }
 }

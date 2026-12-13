@@ -12,7 +12,15 @@ import requests
 import streamlit as st
 from dotenv import load_dotenv
 
-from checks import UNDER_MIN_WARNING_NOTE, apply_under_length_guard, check_essay, load_conformal_table, load_offtopic_checker
+from checks import (
+    UNDER_MIN_WARNING_NOTE,
+    apply_under_length_guard,
+    check_essay,
+    load_conformal_table,
+    load_offtopic_checker,
+    validate_essay_input,
+)
+from config import INVALID_ESSAY_MESSAGE, show_language_issues, show_next_steps, show_quality_notices
 from db import (
     compute_cache_key,
     get_cached_embedding,
@@ -84,10 +92,25 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
         return resp.json()
 
     model, checker = _get_local_resources()
+    is_valid, err_msg, _ = validate_essay_input(essay, prompt, checker=checker)
+    if not is_valid:
+        raise ValueError(err_msg or INVALID_ESSAY_MESSAGE)
+
     if model is None:
         raise RuntimeError("Model artifact not found. Run `python model.py data.csv` first.")
     model_version = str(model.get("model_version", "unknown"))
     input_hash = compute_cache_key(essay, prompt, task, model_version)
+
+    lang_enabled = show_language_issues()
+
+    def _issues_for_essay() -> dict[str, Any] | None:
+        if not lang_enabled:
+            return None
+        rep = get_cached_issues(essay)
+        if rep is None:
+            rep = detect_errors(essay, prompt)
+            save_cached_issues(essay, rep)
+        return rep
 
     cached_score = get_cached_score(input_hash, model_version)
     if cached_score is not None:
@@ -96,10 +119,7 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
         bk = c_checks.get("bucket")
         if ct and bk in ct.get("buckets", {}):
             c_checks["bucket_accuracy"] = ct["buckets"][bk]
-        issues_report = get_cached_issues(essay)
-        if issues_report is None:
-            issues_report = detect_errors(essay, prompt)
-            save_cached_issues(essay, issues_report)
+        issues_report = _issues_for_essay()
         return {
             "id": cached_score["id"],
             "cached": True,
@@ -144,10 +164,7 @@ def _score_via_backend_or_local(task: int, prompt: str, essay: str, use_api: boo
         raw_uncapped_band=raw_uncapped,
         under_min_cap_applied=cap_applied,
     )
-    issues_report = get_cached_issues(essay)
-    if issues_report is None:
-        issues_report = detect_errors(essay, prompt)
-        save_cached_issues(essay, issues_report)
+    issues_report = _issues_for_essay()
     rec_id = save_score_record(
         input_hash=input_hash,
         task=task,
@@ -216,14 +233,18 @@ def _feedback_via_backend_or_local(task: int, prompt: str, essay: str, score_dat
     check_res = score_data.get("checks") or check_essay(essay, prompt, task, overall, checker=checker)
     input_hash = score_data["input_hash"]
 
+    want_next_steps = show_next_steps()
     cached = get_cached_feedback(input_hash, model_version)
-    if cached is not None:
+    if cached is not None and (not want_next_steps or "next_steps" in cached):
+        clean_cached = dict(cached)
+        if not want_next_steps:
+            clean_cached.pop("next_steps", None)
         return {
             "cached": True,
             "input_hash": input_hash,
             "overall": overall,
             "model_version": model_version,
-            "feedback": cached,
+            "feedback": clean_cached,
         }
 
     fb = generate_feedback(
@@ -270,7 +291,9 @@ def _load_history(use_api: bool) -> list[dict[str, Any]]:
 
 
 def get_grammar_notice(score_or_issues: dict[str, Any] | None) -> str | None:
-    """Return the exact UI notice when grammar checking is unavailable."""
+    """Return the exact UI notice when grammar checking is unavailable and language issues are enabled."""
+    if not show_language_issues():
+        return None
     if not score_or_issues:
         return None
     issues_rep = score_or_issues.get("issues_report") if "issues_report" in score_or_issues else score_or_issues
@@ -324,9 +347,85 @@ def _render_feedback_section(fb_payload: dict[str, Any]) -> None:
                     st.markdown(f"**Gap (verified quote):** \"{item['quoted_gap']}\"")
                 st.markdown(f"**Fix:** {item.get('fix', '')}")
 
-    st.subheader("Top 3 Next Steps")
-    for idx, step in enumerate(fb.get("next_steps", []), start=1):
-        st.markdown(f"{idx}. {step}")
+    if show_next_steps() and fb.get("next_steps"):
+        st.subheader("Top 3 Next Steps")
+        for idx, step in enumerate(fb.get("next_steps", []), start=1):
+            st.markdown(f"{idx}. {step}")
+
+
+def render_score_section(score_data: dict[str, Any], essay: str, word_count: int) -> None:
+    """Render score metrics, optional quality notices, disclaimer, and optional language issues."""
+    c1, c2, c3, c4, c5 = st.columns(5)
+    c1.metric("Predicted Overall Band", f"{score_data['overall']:.1f}")
+    checks = score_data.get("checks", {})
+    b_acc = score_data.get("bucket_accuracy") or checks.get("bucket_accuracy") or {}
+    w05_pct = b_acc.get("within_0_5_rate")
+    w05_label = f"{w05_pct*100:.0f}% (±0.5)" if w05_pct is not None else score_data["confidence"]
+    c2.metric("Bucket Accuracy", w05_label)
+    c3.metric("80% Likely Range", score_data.get("likely_range_str") or checks.get("likely_range_str") or "-")
+    c4.metric("Word Count", f"{checks.get('word_count', word_count)} / {checks.get('min_words', '-')}")
+    c5.metric("Prompt Similarity", f"{checks.get('prompt_similarity', 0.0):.3f}")
+
+    if show_quality_notices():
+        interval_w = float(checks.get("interval_width", 0.0) or 0.0)
+        bucket_name = str(score_data.get("bucket") or checks.get("bucket") or "")
+        is_tail_bucket = ("low_" in bucket_name) or ("high_" in bucket_name)
+        if b_acc and b_acc.get("n"):
+            bucket_msg = format_bucket_stats_caption(bucket_name, b_acc, interval_w)
+            if interval_w >= 2.0 or b_acc.get("spans_2plus_bands") or is_tail_bucket:
+                st.warning(
+                    f"Tail/wide-band notice (interval {interval_w:.1f} bands): extreme essays (<=5.0 or >=8.5) have higher error and lower true-band coverage. "
+                    + bucket_msg
+                )
+            else:
+                st.info(bucket_msg)
+
+        flags = score_data.get("flags", [])
+        if flags:
+            st.warning("Quality & Validity Flags: " + " | ".join(flags))
+        else:
+            st.success("No length, off-topic, or punctuation flags triggered.")
+
+        if checks.get("under_min_words"):
+            cap_note = ""
+            if checks.get("under_min_cap_applied") and checks.get("raw_ml_band") is not None:
+                raw_half = round(float(checks["raw_ml_band"]) * 2.0) / 2.0
+                cap_note = f" (Capped from unguarded ML band {raw_half:.1f} to {score_data['overall']:.1f}.)"
+            st.warning((checks.get("under_min_note") or UNDER_MIN_WARNING_NOTE) + cap_note)
+
+    st.caption(score_data.get("disclaimer", ""))
+
+    issues_rep = score_data.get("issues_report")
+    if show_language_issues() and issues_rep:
+        st.divider()
+        st.subheader("Detected Language Issues (en-GB)")
+        rates = issues_rep.get("rates_per_100_words", {})
+        ic1, ic2, ic3, ic4, ic5 = st.columns(5)
+        ic1.metric("Issues / 100w", f"{issues_rep.get('issues_per_100_words', 0.0):.2f}")
+        ic2.metric("Grammar / 100w", f"{rates.get('grammar', 0.0):.2f}" if issues_rep.get("grammar_available") else "N/A")
+        ic3.metric("Spelling / 100w", f"{rates.get('spelling', 0.0):.2f}")
+        ic4.metric("Punctuation / 100w", f"{rates.get('punctuation', 0.0):.2f}")
+        ic5.metric("Style / 100w", f"{rates.get('style', 0.0):.2f}")
+        grammar_msg = get_grammar_notice(score_data)
+        if grammar_msg:
+            st.warning(grammar_msg)
+        issues_list = issues_rep.get("issues", [])
+        st.markdown(render_highlighted_essay_html(essay, issues_list), unsafe_allow_html=True)
+        if issues_list:
+            tbl = [
+                {
+                    "Sentence": int(it["sentence_index"]) + 1,
+                    "Offsets": f"{it['char_start']}-{it['char_end']}",
+                    "Error": it["error_text"],
+                    "Category": it["category"],
+                    "Suggested Fix": it.get("suggested_fix") or "-",
+                    "Rule / Note": it.get("message") or it.get("rule_id", ""),
+                }
+                for it in issues_list
+            ]
+            st.dataframe(pd.DataFrame(tbl), use_container_width=True, hide_index=True)
+        else:
+            st.success("No grammar, spelling, punctuation, or style issues flagged by the detector.")
 
 
 def main() -> None:
@@ -359,7 +458,7 @@ def main() -> None:
         essay = st.text_area(
             "Your Essay",
             height=260,
-            placeholder="Paste your essay response here (minimum 30 words)...",
+            placeholder="Paste your essay response here (minimum 40 words)...",
         )
 
         word_count = len(WORD_RE.findall(essay or ""))
@@ -372,88 +471,20 @@ def main() -> None:
             if not (essay or "").strip():
                 st.error("Please enter your essay before scoring.")
                 return
-            if word_count < 30:
-                st.error(
-                    f"Essay must be at least 30 words to score reliably (currently {word_count} words)."
-                )
+            if word_count < 40:
+                st.warning(INVALID_ESSAY_MESSAGE)
                 return
 
             try:
                 score_data = _score_via_backend_or_local(task, prompt, essay, use_api=api_up)
             except Exception as exc:
-                st.error(f"Scoring error: {exc}")
+                if str(exc) == INVALID_ESSAY_MESSAGE:
+                    st.warning(INVALID_ESSAY_MESSAGE)
+                else:
+                    st.error(f"Scoring error: {exc}")
                 return
 
-            c1, c2, c3, c4, c5 = st.columns(5)
-            c1.metric("Predicted Overall Band", f"{score_data['overall']:.1f}")
-            checks = score_data.get("checks", {})
-            b_acc = score_data.get("bucket_accuracy") or checks.get("bucket_accuracy") or {}
-            w05_pct = b_acc.get("within_0_5_rate")
-            w05_label = f"{w05_pct*100:.0f}% (±0.5)" if w05_pct is not None else score_data["confidence"]
-            c2.metric("Bucket Accuracy", w05_label)
-            c3.metric("80% Likely Range", score_data.get("likely_range_str") or checks.get("likely_range_str") or "-")
-            c4.metric("Word Count", f"{checks.get('word_count', word_count)} / {checks.get('min_words', '-')}")
-            c5.metric("Prompt Similarity", f"{checks.get('prompt_similarity', 0.0):.3f}")
-
-            interval_w = float(checks.get("interval_width", 0.0) or 0.0)
-            bucket_name = str(score_data.get("bucket") or checks.get("bucket") or "")
-            is_tail_bucket = ("low_" in bucket_name) or ("high_" in bucket_name)
-            if b_acc and b_acc.get("n"):
-                bucket_msg = format_bucket_stats_caption(bucket_name, b_acc, interval_w)
-                if interval_w >= 2.0 or b_acc.get("spans_2plus_bands") or is_tail_bucket:
-                    st.warning(
-                        f"Tail/wide-band notice (interval {interval_w:.1f} bands): extreme essays (<=5.0 or >=8.5) have higher error and lower true-band coverage. "
-                        + bucket_msg
-                    )
-                else:
-                    st.info(bucket_msg)
-
-            flags = score_data.get("flags", [])
-            if flags:
-                st.warning("Quality & Validity Flags: " + " | ".join(flags))
-            else:
-                st.success("No length, off-topic, or punctuation flags triggered.")
-
-            if checks.get("under_min_words"):
-                cap_note = ""
-                if checks.get("under_min_cap_applied") and checks.get("raw_ml_band") is not None:
-                    raw_half = round(float(checks["raw_ml_band"]) * 2.0) / 2.0
-                    cap_note = f" (Capped from unguarded ML band {raw_half:.1f} to {score_data['overall']:.1f}.)"
-                st.warning((checks.get("under_min_note") or UNDER_MIN_WARNING_NOTE) + cap_note)
-
-            st.caption(score_data.get("disclaimer", ""))
-
-            issues_rep = score_data.get("issues_report")
-            if issues_rep:
-                st.divider()
-                st.subheader("Detected Language Issues (en-GB)")
-                rates = issues_rep.get("rates_per_100_words", {})
-                ic1, ic2, ic3, ic4, ic5 = st.columns(5)
-                ic1.metric("Issues / 100w", f"{issues_rep.get('issues_per_100_words', 0.0):.2f}")
-                ic2.metric("Grammar / 100w", f"{rates.get('grammar', 0.0):.2f}" if issues_rep.get("grammar_available") else "N/A")
-                ic3.metric("Spelling / 100w", f"{rates.get('spelling', 0.0):.2f}")
-                ic4.metric("Punctuation / 100w", f"{rates.get('punctuation', 0.0):.2f}")
-                ic5.metric("Style / 100w", f"{rates.get('style', 0.0):.2f}")
-                grammar_msg = get_grammar_notice(score_data)
-                if grammar_msg:
-                    st.warning(grammar_msg)
-                issues_list = issues_rep.get("issues", [])
-                st.markdown(render_highlighted_essay_html(essay, issues_list), unsafe_allow_html=True)
-                if issues_list:
-                    tbl = [
-                        {
-                            "Sentence": int(it["sentence_index"]) + 1,
-                            "Offsets": f"{it['char_start']}-{it['char_end']}",
-                            "Error": it["error_text"],
-                            "Category": it["category"],
-                            "Suggested Fix": it.get("suggested_fix") or "-",
-                            "Rule / Note": it.get("message") or it.get("rule_id", ""),
-                        }
-                        for it in issues_list
-                    ]
-                    st.dataframe(pd.DataFrame(tbl), use_container_width=True, hide_index=True)
-                else:
-                    st.success("No grammar, spelling, punctuation, or style issues flagged by the detector.")
+            render_score_section(score_data, essay, word_count)
 
             st.divider()
 

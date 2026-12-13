@@ -14,7 +14,14 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel
 
-from checks import apply_under_length_guard, check_essay, load_conformal_table, load_offtopic_checker
+from checks import (
+    apply_under_length_guard,
+    check_essay,
+    load_conformal_table,
+    load_offtopic_checker,
+    validate_essay_input,
+)
+from config import INVALID_ESSAY_MESSAGE, show_language_issues, show_next_steps
 from db import (
     compute_cache_key,
     get_cached_embedding,
@@ -73,12 +80,19 @@ def _validate_text(task: int, prompt: str, essay: str) -> None:
         raise HTTPException(status_code=400, detail="Prompt cannot be empty.")
     if not essay or not essay.strip():
         raise HTTPException(status_code=400, detail="Essay cannot be empty.")
-    words = WORD_RE.findall(essay)
-    if len(words) < 30:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Essay is too short ({len(words)} words). Please enter at least 30 words.",
-        )
+
+
+def _get_loaded_checker():
+    if STATE["checker"] is None:
+        STATE["checker"] = load_offtopic_checker()
+    return STATE["checker"]
+
+
+def _ensure_valid_essay_or_400(req: ScoreRequest) -> None:
+    _validate_text(req.task, req.prompt, req.essay)
+    is_valid, err_msg, _ = validate_essay_input(req.essay, req.prompt, checker=_get_loaded_checker())
+    if not is_valid:
+        raise HTTPException(status_code=400, detail=err_msg or INVALID_ESSAY_MESSAGE)
 
 
 def _get_loaded_model() -> dict[str, Any]:
@@ -92,7 +106,9 @@ def _get_loaded_model() -> dict[str, Any]:
     return STATE["model"]
 
 
-def _get_or_detect_issues(essay: str, prompt: str) -> dict[str, Any]:
+def _get_or_detect_issues(essay: str, prompt: str) -> dict[str, Any] | None:
+    if not show_language_issues():
+        return None
     lt_disabled = os.getenv("DISABLE_LANGUAGETOOL", "").strip().lower() in ("1", "true", "yes")
     cached = get_cached_issues(essay)
     if cached is not None and not (lt_disabled and cached.get("grammar_available")):
@@ -103,6 +119,8 @@ def _get_or_detect_issues(essay: str, prompt: str) -> dict[str, Any]:
 
 
 def _grammar_notice_for(issues_report: dict[str, Any] | None) -> str | None:
+    if not show_language_issues():
+        return None
     if not issues_report or issues_report.get("grammar_available", True):
         return None
     return str(issues_report.get("grammar_notice") or GRAMMAR_UNAVAILABLE_NOTICE)
@@ -252,7 +270,7 @@ async def lifespan(app: FastAPI):
         except Exception:
             pass
     STATE["checker"] = load_offtopic_checker()
-    if os.getenv("DISABLE_LANGUAGETOOL", "").strip().lower() not in ("1", "true", "yes"):
+    if show_language_issues() and os.getenv("DISABLE_LANGUAGETOOL", "").strip().lower() not in ("1", "true", "yes"):
         lt = get_language_tool()
         if lt is not None:
             try:
@@ -285,9 +303,17 @@ def health() -> dict[str, Any]:
 
 @app.post("/score", dependencies=[Depends(verify_api_key)])
 def score_endpoint(req: ScoreRequest) -> dict[str, Any]:
-    _validate_text(req.task, req.prompt, req.essay)
+    _ensure_valid_essay_or_400(req)
     init_db()
     return _score_with_cache(req)
+
+
+def _format_feedback_for_flags(fb: dict[str, Any]) -> dict[str, Any]:
+    if not show_next_steps() and isinstance(fb, dict) and "next_steps" in fb:
+        cleaned = dict(fb)
+        cleaned.pop("next_steps", None)
+        return cleaned
+    return fb
 
 
 @app.post("/feedback", dependencies=[Depends(verify_api_key)])
@@ -295,15 +321,16 @@ def feedback_endpoint(
     req: ScoreRequest,
     async_mode: bool | None = Query(default=None),
 ) -> dict[str, Any]:
-    _validate_text(req.task, req.prompt, req.essay)
+    _ensure_valid_essay_or_400(req)
     init_db()
     score_info = _score_with_cache(req)
     input_hash = score_info["input_hash"]
     model_version = score_info["model_version"]
     job_id = uuid.uuid4().hex
 
+    want_next_steps = show_next_steps()
     cached = get_cached_feedback(input_hash, model_version)
-    if cached is not None:
+    if cached is not None and (not want_next_steps or "next_steps" in cached):
         result_payload = {
             "job_id": job_id,
             "status": "completed",
@@ -311,7 +338,7 @@ def feedback_endpoint(
             "input_hash": input_hash,
             "overall": score_info["overall"],
             "model_version": model_version,
-            "feedback": cached,
+            "feedback": _format_feedback_for_flags(cached),
         }
         create_feedback_job(job_id, input_hash, model_version, status="completed", result=result_payload)
         return result_payload

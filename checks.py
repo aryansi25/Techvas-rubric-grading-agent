@@ -19,11 +19,14 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.model_selection import GroupKFold
 
+from config import INVALID_ESSAY_MESSAGE
 from model import MODEL_PATH, TEST_IDS_PATH, WORD_RE, extract_text_features, get_or_create_split
 
 OFFTOPIC_ARTIFACT_PATH = Path(__file__).parent / "offtopic_checker.joblib"
 CHECKS_CALIBRATION_PATH = Path(__file__).parent / "checks_calibration.json"
 CONFORMAL_CALIBRATION_PATH = Path(__file__).parent / "conformal_calibration.json"
+
+MIN_VALID_ESSAY_WORDS = 40
 
 # Phase 8.5 CV-selected under-length cap (prevents polished sub-minimum essays from scoring 7.5-8.0)
 UNDER_MIN_BAND_CAP = 6.5
@@ -135,6 +138,28 @@ def compute_prompt_similarity(
     ev = vec.transform([essay or ""])
     sim = float(cosine_similarity(pv, ev)[0, 0])
     return sim, float(checker["threshold"])
+
+
+def validate_essay_input(
+    essay: str,
+    prompt: str,
+    checker: dict[str, Any] | None = None,
+    min_words: int = MIN_VALID_ESSAY_WORDS,
+) -> tuple[bool, str | None, dict[str, Any]]:
+    """Reject essays under 40 words or flagged off-topic before scoring or calling Ollama."""
+    word_count = len(WORD_RE.findall(essay or ""))
+    sim, threshold = compute_prompt_similarity(prompt, essay, checker)
+    off_topic = bool((prompt or "").strip()) and (sim < threshold)
+    info = {
+        "word_count": word_count,
+        "min_valid_words": int(min_words),
+        "off_topic": off_topic,
+        "prompt_similarity": round(sim, 4),
+        "off_topic_threshold": round(threshold, 4),
+    }
+    if word_count < int(min_words) or off_topic:
+        return False, INVALID_ESSAY_MESSAGE, info
+    return True, None, info
 
 
 def _band_bucket_name(predicted_band: float) -> str:
