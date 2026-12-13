@@ -298,6 +298,49 @@ def _pick_unused_sent(
     return None
 
 
+_SENT_REF_RE = re.compile(r"(?:\[\s*)?(?:\bsentence\s+)?\bS(\d{1,3})\b(?:\s*\])?|\bsentence\s+(\d{1,3})\b", re.IGNORECASE)
+_RAW_UNITLESS_RE = re.compile(
+    r"\b(?:root_ttr|capital_start_ratio|prompt_overlap_jaccard|discourse_marker_ratio)\b\s*(?:=|:|of|is)?\s*\d+(?:\.\d+)?|\bcurrently at \d+\.\d+\b",
+    re.IGNORECASE,
+)
+
+
+def replace_sentence_ids_with_quotes(text: str, sentences: list[str]) -> str:
+    """Replace any internal sentence references (S7, [S11], 'sentence 3') with quoted text."""
+    if not text:
+        return ""
+
+    def _repl(m: re.Match[str]) -> str:
+        # Match uppercase 'S<num>' explicitly or 'sentence <num>' (case-insensitive)
+        full = m.group(0)
+        if m.group(1) is not None:
+            # Ensure standalone 's7' only triggers when uppercase 'S' or prefixed with 'sentence' or '['
+            if "sentence" not in full.lower() and "[" not in full and not re.search(r"\bS\d+\b", full):
+                return full
+            idx = int(m.group(1))
+        else:
+            idx = int(m.group(2))
+        if 1 <= idx <= len(sentences):
+            snippet = sentences[idx - 1].strip()
+            if len(snippet) > 120:
+                snippet = snippet[:117].rstrip() + "..."
+            return f'"{snippet}"'
+        return ""
+
+    cleaned = _SENT_REF_RE.sub(_repl, text)
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+
+def sanitize_user_text(text: str, facts: dict[str, Any]) -> str:
+    """Eliminate internal IDs and unitless feature scores from any text rendered to users."""
+    out = replace_sentence_ids_with_quotes(text, facts.get("sentences", []))
+    pct_str = f"{float(facts.get('uncommon_word_pct', 0.0)):.0f}% of your content words are uncommon"
+    out = _RAW_UNITLESS_RE.sub(pct_str, out)
+    # Collapse accidental doubled quotes like ""...""
+    out = re.sub(r'"{2,}', '"', out)
+    return out.strip()
+
+
 def build_template_feedback(
     essay: str,
     prompt: str,
@@ -433,26 +476,34 @@ def build_template_feedback(
         },
     }
 
+    for crit_obj in criteria.values():
+        crit_obj["fix"] = sanitize_user_text(str(crit_obj.get("fix") or ""), facts)
+
     next_steps: list[str] = []
     if lr_ev["spelling_issues"]:
         it0 = lr_ev["spelling_issues"][0]
         fix_s = f" -> '{it0['suggested_fix']}'" if it0.get("suggested_fix") else ""
-        next_steps.append(f"Correct spelling flag '{it0['error_text']}'{fix_s} and verify UK/US consistency.")
+        next_steps.append(f"Correct spelling flag '{it0['error_text']}'{fix_s} in \"{sentences[min(it0['sentence_id']-1, len(sentences)-1)][:90]}\".")
     if gra_ev["grammar_issues"]:
         g0 = gra_ev["grammar_issues"][0]
         fix_s = f" (try '{g0['suggested_fix']}')" if g0.get("suggested_fix") else ""
         next_steps.append(f"Resolve grammar/punctuation issue '{g0['error_text']}'{fix_s} in \"{sentences[min(g0['sentence_id']-1, len(sentences)-1)][:90]}\".")
     if lr_ev["repeated_content_words"]:
         w0, c0 = lr_ev["repeated_content_words"][0]
-        next_steps.append(f"Replace '{w0}' (used {c0} times) with varied academic synonyms across body paragraphs.")
+        next_steps.append(f"Replace repeated word '{w0}' (used {c0} times) with varied academic synonyms across body paragraphs.")
     if tr_ev["missing_prompt_terms"]:
         next_steps.append(f"Directly address missing prompt concepts ({', '.join(tr_ev['missing_prompt_terms'][:3])}) in your thesis or overview.")
-    if cc_ev["paragraph_count"] < 3:
-        next_steps.append("Organize ideas into 4 clear paragraphs with line breaks and explicit topic sentences.")
-    while len(next_steps) < 3 and sentences:
-        q_pick = verify_quote_in_essay(sentences[-1][:90], essay) or sentences[-1][:90]
-        next_steps.append(f"Tighten phrasing and supporting detail around \"{q_pick}\".")
-        break
+    if cc_ev["paragraph_count"] < 3 and sentences:
+        next_steps.append(f"Split the response into clear paragraphs around transitions such as \"{sentences[min(1, len(sentences)-1)][:90]}\".")
+    for s_idx in range(len(sentences)):
+        if len(next_steps) >= 3:
+            break
+        q_pick = verify_quote_in_essay(sentences[s_idx][:90], essay) or sentences[s_idx][:90]
+        cand_step = f"Tighten supporting detail and formal phrasing in \"{q_pick}\"."
+        if cand_step not in next_steps:
+            next_steps.append(cand_step)
+
+    next_steps = [sanitize_user_text(ns, facts) for ns in next_steps[:3]]
 
     return {
         "source": "template_fallback",
@@ -460,7 +511,7 @@ def build_template_feedback(
         "disclaimer": "Template mode active (Ollama unavailable): criterion bands are hidden; overall band comes from the local ML model and is not an official IELTS score.",
         "overall_band": round(overall_band, 2),
         "criteria": criteria,
-        "next_steps": next_steps[:3],
+        "next_steps": next_steps,
     }
 
 
@@ -831,53 +882,58 @@ def filter_contradicting_fix(
     return fix_text, False
 
 
-def is_concrete_next_step(step: str, sentences: list[str], facts: dict[str, Any]) -> bool:
-    """Verify next step cites a real essay snippet/quote or a concrete metric/token from FACTS."""
+def step_has_quote_or_issue(step: str, sentences: list[str], facts: dict[str, Any]) -> bool:
+    """Return True iff the next step cites a verified essay quote or a concrete detected issue token."""
     s = (step or "").strip()
     if len(s) < 12:
         return False
     low = s.lower()
 
-    # Reject pure generic boilerplate unless paired with a real metric or quote
+    essay_joined = " ".join(sentences)
+    for qm in re.findall(r'["\']([^"\']{8,})["\']', s):
+        if verify_quote_in_essay(qm, essay_joined) is not None:
+            return True
+
+    issue_tokens = (
+        list(facts.get("spelling_flags", []))
+        + [r.get("error_text", "") for r in facts.get("grammar_issues", [])]
+        + [w for w, _ in facts.get("repeated_content_words", [])]
+        + list(facts.get("missing_prompt_terms", []))[:5]
+    )
+    return any(
+        re.search(r"\b" + re.escape(tok.lower()) + r"\b", low)
+        for tok in issue_tokens
+        if isinstance(tok, str) and len(tok.strip()) >= 2
+    )
+
+
+def is_concrete_next_step(step: str, sentences: list[str], facts: dict[str, Any]) -> bool:
+    """Verify next step cites a real essay quote or detected issue and is not trivial word-count/length filler."""
+    s = (step or "").strip()
+    if len(s) < 12:
+        return False
+    low = s.lower()
+
     generic_phrases = (
         "read more model essays",
         "read more ielts model essays",
         "seek feedback from a teacher",
         "familiarize yourself with",
+        "practice writing more",
     )
-    if any(g in low for g in generic_phrases) and not re.search(r"\d+", low):
+    if any(g in low for g in generic_phrases):
         return False
 
-    # Check if any metric number from FACTS appears in the step
-    fact_nums = {
-        str(facts["word_count"]),
-        str(facts["min_words"]),
-        str(facts["sentence_count"]),
-        str(facts["number_count"]),
-        f"{facts['avg_sentence_len']:.1f}",
-        f"{facts['std_sentence_len']:.1f}",
-        f"{facts['root_ttr']:.2f}",
-        f"{facts['root_ttr']:.1f}",
-    }
-    if any(num in s for num in fact_nums if num not in {"0", "1", "2"}):
-        return True
-
-    # Check if any flagged spelling word, repeated content word, missing prompt term, or sentence ID appears
-    concrete_tokens = (
-        list(facts.get("spelling_flags", []))
-        + [w for w, _ in facts.get("repeated_content_words", [])]
-        + list(facts.get("missing_prompt_terms", []))[:5]
-        + [f"s{i}" for i in range(1, len(sentences) + 1)]
+    # Reject steps that only restate word-count flag or trivial sentence-length std/average advice
+    has_q_or_i = step_has_quote_or_issue(s, sentences, facts)
+    trivial_only_pats = (
+        r"\b(word count|word minimum|\d+-word minimum|reach at least \d+ words|under the word limit|write at least \d+ words)\b",
+        r"\b(vary sentence length|sentence-length variation|sentence length spread|average sentence length|std dev)\b",
     )
-    if any(re.search(r"\b" + re.escape(tok.lower()) + r"\b", low) for tok in concrete_tokens if len(tok) >= 2):
-        return True
+    if any(re.search(p, low) for p in trivial_only_pats) and not has_q_or_i:
+        return False
 
-    # Check if a quoted phrase (>= 15 chars) from the essay appears
-    for qm in re.findall(r'["\']([^"\']{12,})["\']', s):
-        if verify_quote_in_essay(qm, " ".join(sentences)) is not None:
-            return True
-
-    return False
+    return has_q_or_i
 
 
 def _build_criterion_messages(
@@ -929,16 +985,19 @@ def _build_next_steps_regen_messages(facts: dict[str, Any]) -> tuple[str, str]:
     system_prompt = (
         "Generate exactly 3 concrete, actionable IELTS next_steps as JSON: "
         '{"next_steps": [string, string, string]}. '
-        "Each step MUST reference at least one exact number, word, sentence ID (S1..Sn), or flagged issue from FACTS. "
-        "NEVER write generic advice like 'read more model essays' or 'seek feedback from a teacher'."
+        "Each step MUST quote a specific phrase from the essay OR name a detected grammar/spelling/repetition/missing-concept issue. "
+        "NEVER output raw IDs like S1 or S7, NEVER output unitless metrics like 12.66, and NEVER write bare word-count or generic sentence-length tips."
     )
+    gram_snips = [f"'{g['error_text']}'->'{g['suggested_fix']}'" for g in facts.get("grammar_issues", [])[:4]]
+    sp_snips = [f"'{s['error_text']}'->'{s['suggested_fix']}'" for s in facts.get("spelling_issues", [])[:4]]
     user_prompt = (
         f"FACTS:\n"
-        f"- word_count={facts['word_count']} (min={facts['min_words']})\n"
-        f"- sentence_count={facts['sentence_count']}, avg_sentence_len={facts['avg_sentence_len']}, std_sentence_len={facts['std_sentence_len']}\n"
-        f"- root_ttr={facts['root_ttr']}, repeated_content_words={facts['repeated_content_words']}\n"
-        f"- spelling_flags={facts['spelling_flags']}, missing_prompt_terms={facts['missing_prompt_terms']}\n"
-        f"- ml_weaknesses={facts['ml_weaknesses']}"
+        f"- uncommon_vocabulary={facts.get('uncommon_word_pct', 0.0):.0f}% of content words\n"
+        f"- repeated_content_words={facts['repeated_content_words']}\n"
+        f"- spelling_issues={sp_snips}\n"
+        f"- grammar_issues={gram_snips}\n"
+        f"- missing_prompt_terms={facts['missing_prompt_terms']}\n"
+        f"ESSAY_EXCERPTS:\n" + "\n".join(facts["sentences"][:8])
     )
     return system_prompt, user_prompt
 
@@ -1108,6 +1167,7 @@ def generate_feedback(
         clean_fix, dropped = filter_contradicting_fix(raw_fix, key, facts, t_fallback["fix"])
         if dropped:
             contradiction_drops += 1
+        clean_fix = sanitize_user_text(clean_fix, facts)
         verified_criteria[key] = {
             "label": labels[key],
             "band": aligned_bands[idx],
@@ -1116,12 +1176,13 @@ def generate_feedback(
             "quoted_gap": q_gap,
             "fix": clean_fix,
         }
-        ns = str(entry.get("next_step") or "").strip()
+        ns = sanitize_user_text(str(entry.get("next_step") or "").strip(), facts)
         if ns:
             candidate_steps.append(ns)
 
     valid_steps = [s for s in candidate_steps if is_concrete_next_step(s, sentences, facts)]
-    if len(valid_steps) < 3 and CIRCUIT_BREAKER.allow_request():
+    backed_count = sum(1 for s in valid_steps if step_has_quote_or_issue(s, sentences, facts))
+    if (len(valid_steps) < 3 or backed_count < 2) and CIRCUIT_BREAKER.allow_request():
         try:
             r_sys, r_usr = _build_next_steps_regen_messages(facts)
             raw_ns = _call_ollama_once(
@@ -1134,7 +1195,7 @@ def generate_feedback(
             )
             ns_obj = _extract_json_object(raw_ns)
             for cand in ns_obj.get("next_steps", []):
-                cand_s = str(cand).strip()
+                cand_s = sanitize_user_text(str(cand).strip(), facts)
                 if cand_s and cand_s not in valid_steps and is_concrete_next_step(cand_s, sentences, facts):
                     valid_steps.append(cand_s)
         except Exception:
@@ -1143,8 +1204,26 @@ def generate_feedback(
     for t_step in template_ref["next_steps"]:
         if len(valid_steps) >= 3:
             break
-        if t_step not in valid_steps:
-            valid_steps.append(t_step)
+        t_clean = sanitize_user_text(t_step, facts)
+        if t_clean not in valid_steps:
+            valid_steps.append(t_clean)
+
+    # Ensure >= 2 of the top 3 next_steps reference a verified quote or detected issue
+    valid_steps = valid_steps[:3]
+    backed_final = [s for s in valid_steps if step_has_quote_or_issue(s, sentences, facts)]
+    if len(backed_final) < 2:
+        for t_step in template_ref["next_steps"]:
+            t_clean = sanitize_user_text(t_step, facts)
+            if t_clean not in valid_steps and step_has_quote_or_issue(t_clean, sentences, facts):
+                for j in range(len(valid_steps) - 1, -1, -1):
+                    if not step_has_quote_or_issue(valid_steps[j], sentences, facts):
+                        valid_steps[j] = t_clean
+                        break
+                else:
+                    if len(valid_steps) < 3:
+                        valid_steps.append(t_clean)
+            if sum(1 for s in valid_steps if step_has_quote_or_issue(s, sentences, facts)) >= 2:
+                break
 
     return {
         "source": f"ollama:{model_name}",
@@ -1155,5 +1234,6 @@ def generate_feedback(
         "validation_stats": {
             "contradictions_filtered": contradiction_drops,
             "concrete_llm_steps": min(len(candidate_steps), len([s for s in valid_steps if s in candidate_steps])),
+            "quote_or_issue_backed_steps": sum(1 for s in valid_steps[:3] if step_has_quote_or_issue(s, sentences, facts)),
         },
     }
